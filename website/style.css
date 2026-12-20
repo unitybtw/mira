@@ -87,19 +87,25 @@ p { margin: 0; }
 .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; }
 .fineprint { margin-top: 14px; font-size: 14px; color: var(--muted); }
 
-/* Canlı pencere örneği */
+/* Real Mira screenshot */
 .demo { margin: clamp(48px, 7vw, 80px) 0 0; }
-.window {
+.real-window {
   position: relative;
-  display: grid; grid-template-columns: 250px 1fr;
-  height: clamp(420px, 46vw, 560px);
-  padding: 8px; gap: 8px;
-  border-radius: 18px;
-  background: var(--side);
-  box-shadow: 0 0 0 1px rgba(29, 26, 46, 0.08), 0 30px 80px -30px rgba(29, 26, 46, 0.45), 0 8px 24px -12px rgba(29, 26, 46, 0.25);
-  color: var(--side-ink);
-  user-select: none;
-  -webkit-user-select: none;
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px rgba(29, 26, 46, 0.14), 0 36px 90px -30px rgba(29, 26, 46, 0.5), 0 12px 28px -12px rgba(29, 26, 46, 0.28);
+  background: #131a26;
+}
+.real-window img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.demo figcaption {
+  margin-top: 14px;
+  font-size: 14px;
+  color: var(--muted);
+  text-align: center;
 }
 .side { display: flex; flex-direction: column; min-width: 0; padding: 8px 4px 4px; }
 .lights { display: flex; gap: 8px; padding: 4px 8px 14px; }
