@@ -14,14 +14,16 @@
 </p>
 
 <p align="center">
-  <a href="https://mira-browser.vercel.app">Website</a> &middot;
+  <a href="https://mira-browser.vercel.app"><strong>🌐 Live Website &amp; Interactive Preview</strong></a> &middot;
   <a href="#requirements">macOS 15.4+</a> &middot;
   <a href="#build--run">Swift Package Manager</a> &middot;
   <a href="#license">MIT License</a>
 </p>
 
 <p align="center">
-  <img src="website/assets/mira-window.png" width="900" alt="Mira browser running on macOS" />
+  <a href="https://mira-browser.vercel.app">
+    <img src="website/assets/mira-window.png" width="900" alt="Mira browser running on macOS" />
+  </a>
 </p>
 
 ---
