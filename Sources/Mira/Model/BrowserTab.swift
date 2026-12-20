@@ -1,0 +1,917 @@
+import AppKit
+import Combine
+import WebKit
+
+/// Tek bir sekme: kendi WKWebView'ini taşır ve durumunu SwiftUI'a yayınlar.
+@MainActor
+final class BrowserTab: NSObject, ObservableObject, Identifiable {
+    let id = UUID()
+    /// Sabit sekme kapatılınca bellek boşaltmak için yenisiyle değiştirilir.
+    private(set) var webView: WKWebView
+    weak var store: BrowserStore?
+
+    @Published private(set) var title = "New Tab"
+    @Published private(set) var url: URL?
+    @Published private(set) var isLoading = false
+    /// Okuma modu açıksa ayıklanan makale.
+    @Published var reader: ReaderContent?
+    /// Gönderilen formdan yakalanan, kaydedilmeyi bekleyen şifre.
+    @Published var pendingPassword: PendingPassword?
+    /// Sayfa makaleye benziyor mu (okuma modu düğmesi).
+    @Published var isReaderAvailable = false
+    /// Bellek tasarrufu için uyutuldu: sayfa bellekten atıldı, tıklayınca yeniden yüklenir.
+    @Published private(set) var isSleeping = false
+    /// Sekme önizleme kartında gösterilen son görüntü.
+    @Published private(set) var thumbnail: NSImage?
+    @Published private(set) var progress = 0.0
+    @Published private(set) var canGoBack = false
+    @Published private(set) var canGoForward = false
+    @Published private(set) var favicon: NSImage?
+    /// Sayfadaki video/ses durumu; medya yoksa nil.
+    @Published private(set) var media: MediaState?
+    @Published private(set) var isMuted = false
+    /// Kamera/mikrofon isteği; kullanıcı yanıt verene kadar sayfanın üstünde gösterilir.
+    @Published private(set) var permissionRequest: PermissionRequest?
+    private var permissionContinuation: CheckedContinuation<Bool, Never>?
+    /// Sayfa iletişim kutuları (alert/confirm/prompt): kısa sürede çok açılırsa susturulabilir.
+    private var recentDialogs: [Date] = []
+    private var lastExternalPrompt = Date.distantPast
+    private var dialogsSuppressed = false
+    @Published private(set) var cameraState: WKMediaCaptureState = .none
+    @Published private(set) var microphoneState: WKMediaCaptureState = .none
+    /// Kamera ya da mikrofon şu an bu sekmede açık mı (susturulmuş olsa bile)?
+    var isCapturing: Bool { cameraState != .none || microphoneState != .none }
+    private var mediaFrames: [String: FrameMedia] = [:]
+    /// PiP açılırken web görünümünü pencerede tutan görünmez yer.
+    private var pipHolder: NSView?
+    @Published var isPinned: Bool
+    /// Favoriler tüm alanlarda görünür.
+    @Published var isFavorite: Bool
+    var spaceID: UUID
+    /// Sabitlenirken açık olan adres; Arc'taki gibi sekme buna geri döndürülebilir.
+    var pinnedURL: URL?
+    /// Sabit sekmenin bulunduğu klasör.
+    var folderID: UUID?
+    /// Bugünün sekmelerindeki grubun kimliği.
+    var groupID: UUID?
+    /// Otomatik arşivleme için son kullanım zamanı.
+    var lastActive = Date()
+    /// Mini pencerede açık; ana pencerenin sekme listesinde değil.
+    var isMini = false
+    /// Gizli pencere sekmesi: geçmiş tutulmaz, çerezler pencere kapanınca silinir.
+    var isPrivate = false
+    /// Komut çubuğundaki en üst öneri için arka planda önceden yüklenen, henüz listede olmayan sekme.
+    /// Bu sürede geçmişe yazılmaz, izin/diyalog/indirme/açılır pencere istekleri sessizce reddedilir.
+    var isPrerender = false
+
+    /// Oturum geri yüklenirken sekme, seçilene kadar yüklenmez.
+    private var pendingURL: URL?
+    private var placeholderTitle: String?
+    private var faviconHost: String?
+    private var cancellables: Set<AnyCancellable> = []
+
+    /// Sayfa henüz yüklenmemiş olsa bile gösterilecek adres.
+    var displayURL: URL? { pendingURL ?? url }
+
+    /// Sayfa şu an bellekte mi?
+    var isLoaded: Bool { pendingURL == nil && url != nil }
+
+    /// Sabit sekme başka bir siteye gittiyse true.
+    var isAwayFromPinnedURL: Bool {
+        guard let pinnedURL, let current = url, pendingURL == nil else { return false }
+        return Self.siteKey(pinnedURL) != Self.siteKey(current)
+    }
+
+    private static func siteKey(_ url: URL) -> String {
+        (url.host() ?? "").replacingOccurrences(of: "www.", with: "")
+    }
+
+    init(
+        url: URL?,
+        title: String? = nil,
+        spaceID: UUID,
+        isPinned: Bool = false,
+        isFavorite: Bool = false,
+        loadImmediately: Bool = true,
+        configuration: WKWebViewConfiguration? = nil,
+        store: BrowserStore?
+    ) {
+        self.isPinned = isPinned
+        self.isFavorite = isFavorite
+        self.spaceID = spaceID
+        self.store = store
+        self.placeholderTitle = title
+        webView = WKWebView(
+            frame: .zero,
+            configuration: configuration ?? BrowserTab.makeConfiguration(
+                dataStore: store?.dataStore(forSpace: spaceID, favorite: isFavorite) ?? .default()
+            )
+        )
+        super.init()
+        if isPinned || isFavorite { pinnedURL = url }
+        setUpWebView(applyBlocker: configuration == nil)
+
+        if let url {
+            if loadImmediately {
+                load(url)
+            } else {
+                pendingURL = url
+                updateTitle(nil, nil)
+                fetchFavicon(from: URL(string: "/favicon.ico", relativeTo: url)?.absoluteURL, host: url.host())
+            }
+        }
+    }
+
+    private func setUpWebView(applyBlocker: Bool) {
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webView.allowsBackForwardNavigationGestures = true
+        webView.allowsMagnification = true
+        webView.isInspectable = true
+        if applyBlocker { ContentBlocker.shared.apply(to: webView) }
+        MediaCenter.shared.install(on: webView.configuration.userContentController)
+        bindWebViewState()
+    }
+
+    static func makeConfiguration(dataStore: WKWebsiteDataStore) -> WKWebViewConfiguration {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = dataStore
+        // Bazı siteler "Safari" geçmeyen user agent'a eksik sayfa gönderiyor.
+        configuration.applicationNameForUserAgent = "Version/26.0 Safari/605.1.15"
+        configuration.preferences.isElementFullscreenEnabled = true
+        configuration.webExtensionController = ExtensionManager.shared.controller
+        // macOS'te PiP yalnızca WebKit'in özel bir ayarıyla açılıyor; ayar yoksa atlanır.
+        if configuration.preferences.responds(to: NSSelectorFromString("_setAllowsPictureInPictureMediaPlayback:")) {
+            configuration.preferences.setValue(true, forKey: "allowsPictureInPictureMediaPlayback")
+        }
+        // Ekran paylaşımı (getDisplayMedia) da WebKit'te özel bir ayarla açılıyor.
+        if configuration.preferences.responds(to: NSSelectorFromString("_setScreenCaptureEnabled:")) {
+            configuration.preferences.setValue(true, forKey: "screenCaptureEnabled")
+        }
+        return configuration
+    }
+
+    // MARK: - Gezinme
+
+    func load(_ url: URL) {
+        pendingURL = nil
+        isSleeping = false
+        webView.load(URLRequest(url: url))
+    }
+
+    /// Önceden yüklenen sekme listeye alındı: yükleme bittiyse geçmişe ve eklentilere şimdi bildirilir.
+    func finishPrerender() {
+        guard isPrerender else { return }
+        isPrerender = false
+        guard !webView.isLoading, let url = webView.url else { return }
+        if !isPrivate { HistoryStore.shared.record(url: url, title: webView.title ?? "") }
+        ExtensionManager.shared.didChange(self, [.loading, .title, .URL])
+        PageTranslator.shared.pageDidLoad(self)
+        ReaderMode.checkAvailability(of: self)
+        ReadingList.shared.markRead(url: url)
+    }
+
+    func loadIfNeeded() {
+        if let pendingURL { load(pendingURL) }
+    }
+
+    /// Arc'ta sabit sekmeyi kapatmak gibi: sekme listede kalır, sayfa bellekten atılır.
+    /// Kapatılan sekme: ses ve görüntü hemen durur, PiP kapanır; kapanma animasyonu bitince sayfa
+    /// boşaltılır. Sekmeye bir yerde hâlâ başvuru kalsa bile arka planda çalmaya, ağ ve bellek kullanmaya devam etmez.
+    func tearDown() {
+        ReadAloud.shared.stop(ifReading: self)
+        let webView = webView
+        webView.stopLoading()
+        webView.pauseAllMediaPlayback { }
+        webView.closeAllMediaPresentations { }
+        thumbnail = nil
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(450))
+            guard webView.superview == nil || webView.window == nil else { return }
+            webView.loadHTMLString("", baseURL: nil)
+        }
+    }
+
+    func unload() {
+        guard let target = pinnedURL ?? displayURL, isLoaded else { return }
+        placeholderTitle = title
+        replaceWebView()
+        pendingURL = target
+        updateTitle(nil, nil)
+    }
+
+    /// Sayfanın küçük görüntüsünü alır (yalnızca sayfa ekrandayken çalışır).
+    func captureThumbnail() {
+        guard webView.window != nil, isLoaded, !isPrivate, webView.bounds.width > 50 else { return }
+        let configuration = WKSnapshotConfiguration()
+        configuration.snapshotWidth = 560
+        configuration.afterScreenUpdates = false
+        webView.takeSnapshot(with: configuration) { [weak self] image, _ in
+            MainActor.assumeIsolated {
+                if let image { self?.thumbnail = image }
+            }
+        }
+    }
+
+    /// Chrome'daki Bellek Tasarrufu: uzun süredir bakılmayan sekme bellekten atılır.
+    /// Medya oynatan, kamera/mikrofon kullanan ya da formuna yazı girilmiş sekmeler uyutulmaz.
+    func sleepIfIdle() async {
+        guard isLoaded, !isSleeping, !isCapturing, !(media?.isPlaying ?? false), !isPrivate, reader == nil else { return }
+        let js = """
+        return [...document.querySelectorAll('input:not([type=hidden]):not([type=search]):not([type=checkbox]):not([type=radio]), textarea, [contenteditable=""], [contenteditable=true]')]
+          .some(el => el.isContentEditable ? (el.innerText || '').trim().length > 0 && el !== document.body : (el.value || '') !== (el.defaultValue || ''));
+        """
+        let hasEdits = (try? await webView.callAsyncJavaScript(js, contentWorld: .defaultClient)) as? Bool ?? true
+        guard !hasEdits, isLoaded else { return }
+        unload()
+        isSleeping = true
+    }
+
+    /// Sekmenin veri deposu (profil) değişti: sayfa yeni depoyla yeniden açılır.
+    func rebuildWebView() {
+        let wasLoaded = isLoaded
+        guard let target = displayURL else { replaceWebView(); return }
+        placeholderTitle = title
+        replaceWebView()
+        if wasLoaded {
+            load(target)
+        } else {
+            pendingURL = target
+            updateTitle(nil, nil)
+        }
+    }
+
+    var dataStoreIdentifier: UUID? { webView.configuration.websiteDataStore.identifier }
+
+    private func replaceWebView() {
+        cancelPermissionRequest()
+        let old = webView
+        old.stopLoading()
+        old.navigationDelegate = nil
+        old.uiDelegate = nil
+        old.removeFromSuperview()
+        resetMedia()
+        objectWillChange.send()
+        let dataStore = store?.dataStore(forSpace: spaceID, favorite: isFavorite) ?? .default()
+        webView = WKWebView(frame: .zero, configuration: BrowserTab.makeConfiguration(dataStore: dataStore))
+        setUpWebView(applyBlocker: true)
+        isLoading = false
+        progress = 0
+        canGoBack = false
+        canGoForward = false
+    }
+
+    // MARK: - Medya
+
+    func updateMedia(frameID: String, _ frame: FrameMedia) {
+        let wasAudible = media?.isAudible ?? false
+        if frame.hasMedia || frame.isPlaying {
+            mediaFrames[frameID] = frame
+        } else {
+            mediaFrames[frameID] = nil
+        }
+        // Sessize alınmış sekmede yeni başlayan ses de kısılsın.
+        if isMuted, frame.isAudible { MediaCenter.run("setMuted(true)", in: frame.frame, of: webView) }
+        recomputeMedia()
+        if !wasAudible, media?.isAudible == true { store?.mediaStarted(in: self) }
+    }
+
+    private func recomputeMedia() {
+        let frames = Array(mediaFrames.values)
+        let newValue: MediaState? = frames.isEmpty ? nil : MediaState(
+            isPlaying: frames.contains { $0.isPlaying },
+            isAudible: frames.contains { $0.isAudible },
+            hasAudibleVideo: frames.contains { $0.hasAudibleVideo },
+            isPictureInPicture: frames.contains { $0.isPictureInPicture },
+            title: frames.lazy.compactMap(\.title).first,
+            artist: frames.lazy.compactMap(\.artist).first,
+            artworkURL: frames.lazy.compactMap(\.artworkURL).first
+        )
+        if newValue != media {
+            media = newValue
+            store?.mediaChanged(in: self)
+        }
+    }
+
+    private func resetMedia() {
+        mediaFrames.removeAll()
+        recomputeMedia()
+    }
+
+    func setMediaPlaying(_ play: Bool) {
+        for frame in mediaFrames.values {
+            MediaCenter.run(play ? "play()" : "pause()", in: frame.frame, of: webView)
+        }
+    }
+
+    /// Sekmeden ayrılırken sesli oynayan videoyu PiP penceresine alır.
+    func enterPictureInPicture() {
+        let frames = mediaFrames.values.filter { $0.hasAudibleVideo && !$0.isPictureInPicture }
+        guard !frames.isEmpty else { return }
+        holdInWindowForPictureInPicture()
+        for frame in frames {
+            MediaCenter.run("enterPiP()", in: frame.frame, of: webView)
+        }
+    }
+
+    /// Sekme değişince SwiftUI web görünümünü hemen pencereden çıkarıyor; PiP isteği o ana denk gelirse
+    /// WebKit reddediyor ya da videoyu duraklatıyordu ("bazen olmuyor"). Görünüm PiP açılana kadar
+    /// pencerenin görünmeyen bir köşesinde tutulur; sekmeye dönülünce normal yerine geri takılır.
+    private func holdInWindowForPictureInPicture() {
+        guard let content = webView.window?.contentView else { return }
+        let size = webView.bounds.size
+        pipHolder?.removeFromSuperview()
+        let holder = NSView(frame: NSRect(x: -size.width - 4000, y: 0, width: size.width, height: size.height))
+        content.addSubview(holder, positioned: .below, relativeTo: nil)
+        webView.removeFromSuperview()
+        webView.translatesAutoresizingMaskIntoConstraints = true
+        webView.frame = holder.bounds
+        holder.addSubview(webView)
+        pipHolder = holder
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self, weak holder] in
+            guard let self, let holder, self.pipHolder === holder else { return }
+            // Bu arada sekmeye dönüldüyse görünüm zaten yeni yerine taşınmıştır.
+            if self.webView.superview === holder { self.webView.removeFromSuperview() }
+            holder.removeFromSuperview()
+            self.pipHolder = nil
+        }
+    }
+
+    /// Sekmeye dönünce Mira'nın açtığı PiP'i kapatır; video sayfadaki yerine döner.
+    func exitAutoPictureInPicture() {
+        for frame in mediaFrames.values where frame.isPictureInPicture {
+            MediaCenter.run("exitPiP()", in: frame.frame, of: webView)
+        }
+    }
+
+    func toggleMediaPlaying() { setMediaPlaying(!(media?.isPlaying ?? false)) }
+
+    func setMuted(_ muted: Bool) {
+        isMuted = muted
+        // Ana çerçeve her zaman, medya bildiren iframe'ler de ayrıca.
+        MediaCenter.run("setMuted(\(muted))", in: nil, of: webView)
+        for frame in mediaFrames.values where !frame.frame.isMainFrame {
+            MediaCenter.run("setMuted(\(muted))", in: frame.frame, of: webView)
+        }
+        store?.mediaChanged(in: self)
+    }
+
+    func returnToPinnedURL() {
+        if let pinnedURL { load(pinnedURL) }
+    }
+
+    func goBack() { webView.goBack() }
+    func goForward() { webView.goForward() }
+    func reload() { webView.reload() }
+    func stopLoading() { webView.stopLoading() }
+
+    // MARK: - Sayfada bul
+
+    func find(_ text: String, backwards: Bool) async -> Bool {
+        let configuration = WKFindConfiguration()
+        configuration.backwards = backwards
+        configuration.caseSensitive = false
+        configuration.wraps = true
+        return await withCheckedContinuation { continuation in
+            webView.find(text, configuration: configuration) { result in
+                continuation.resume(returning: result.matchFound)
+            }
+        }
+    }
+
+    /// Sarı bulma vurgusunu kaldırır: eşleşmeyen bir aramayla göstergeyi kapatıp seçimi temizler.
+    func clearFindSelection() {
+        webView.find("\u{2063}mira\u{2063}", configuration: WKFindConfiguration()) { [weak self] _ in
+            self?.webView.evaluateJavaScript("window.getSelection().removeAllRanges()")
+        }
+    }
+
+    /// Safari'deki gibi belirli adımlarla yakınlaştırır; seçim siteye göre hatırlanır.
+    func zoom(by delta: CGFloat) {
+        let current = webView.pageZoom
+        let next = delta > 0
+            ? SiteZoom.steps.first { $0 > current + 0.001 } ?? SiteZoom.steps.last!
+            : SiteZoom.steps.last { $0 < current - 0.001 } ?? SiteZoom.steps.first!
+        setZoom(next)
+    }
+
+    func resetZoom() { setZoom(1) }
+
+    private func setZoom(_ value: CGFloat) {
+        webView.pageZoom = value
+        SiteZoom.set(value, for: webView.url?.host())
+        let icon = value > 1 ? "plus.magnifyingglass" : value < 1 ? "minus.magnifyingglass" : "magnifyingglass"
+        store?.showToast("Zoom \(Int((value * 100).rounded()))%", icon: icon)
+    }
+
+    /// Yeni sayfaya geçince o sitenin kayıtlı yakınlaştırması uygulanır.
+    private func applySiteZoom() {
+        let zoom = SiteZoom.value(for: webView.url?.host())
+        if abs(webView.pageZoom - zoom) > 0.001 { webView.pageZoom = zoom }
+    }
+
+    /// ⌘P: sayfa genişliğe sığdırılarak yazdırılır (PDF olarak kaydetme de buradan).
+    func printPage() {
+        guard let window = webView.window else { return }
+        let info = (NSPrintInfo.shared.copy() as? NSPrintInfo) ?? NSPrintInfo()
+        info.horizontalPagination = .fit
+        info.verticalPagination = .automatic
+        info.isHorizontallyCentered = true
+        info.isVerticallyCentered = false
+        info.jobDisposition = .spool
+        let operation = webView.printOperation(with: info)
+        operation.showsPrintPanel = true
+        operation.showsProgressPanel = true
+        operation.jobTitle = title.isEmpty ? (webView.url?.host() ?? "Mira") : title
+        // WKWebView'in yazdırma görünümü boyutsuz gelirse sayfalar boş çıkar.
+        operation.view?.frame = webView.bounds
+        operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+    }
+
+    // MARK: - Durum
+
+    private func bindWebViewState() {
+        cancellables.removeAll()
+        // Her yayın bu sekmeyi gösteren görünümleri (kenar çubuğu satırı, sayfa kartı) yeniden çizdirir;
+        // bu yüzden yalnızca değer gerçekten değişince yayınlanır.
+        webView.publisher(for: \.title)
+            .combineLatest(webView.publisher(for: \.url))
+            .sink { [weak self] title, url in self?.updateTitle(title, url) }
+            .store(in: &cancellables)
+
+        webView.publisher(for: \.url).removeDuplicates()
+            .sink { [weak self] in if self?.url != $0 { self?.url = $0 } }.store(in: &cancellables)
+        webView.publisher(for: \.isLoading).removeDuplicates()
+            .sink { [weak self] in if self?.isLoading != $0 { self?.isLoading = $0 } }.store(in: &cancellables)
+        // İlerleme çubuğu için %5'lik adımlar yeterli; WebKit yükleme sırasında bu değeri çok sık bildirir.
+        webView.publisher(for: \.estimatedProgress)
+            .map { ($0 * 20).rounded() / 20 }
+            .removeDuplicates()
+            .sink { [weak self] in if self?.progress != $0 { self?.progress = $0 } }.store(in: &cancellables)
+        webView.publisher(for: \.canGoBack).removeDuplicates()
+            .sink { [weak self] in if self?.canGoBack != $0 { self?.canGoBack = $0 } }.store(in: &cancellables)
+        webView.publisher(for: \.canGoForward).removeDuplicates()
+            .sink { [weak self] in if self?.canGoForward != $0 { self?.canGoForward = $0 } }.store(in: &cancellables)
+        webView.publisher(for: \.cameraCaptureState).removeDuplicates()
+            .sink { [weak self] in if self?.cameraState != $0 { self?.cameraState = $0 } }.store(in: &cancellables)
+        webView.publisher(for: \.microphoneCaptureState).removeDuplicates()
+            .sink { [weak self] in if self?.microphoneState != $0 { self?.microphoneState = $0 } }.store(in: &cancellables)
+    }
+
+    // MARK: - Kamera ve mikrofon
+
+    /// Kullanıcının izin kartındaki kararı; `remember` ise site için saklanır.
+    func resolvePermission(_ allowed: Bool, remember: Bool) {
+        guard let request = permissionRequest, let continuation = permissionContinuation else { return }
+        if remember && request.canRemember { SitePermissions.shared.set(allowed, for: request.host, devices: request.devices) }
+        permissionContinuation = nil
+        permissionRequest = nil
+        continuation.resume(returning: allowed)
+    }
+
+    /// Sekme kapanınca ya da sayfa değişince bekleyen istek reddedilir.
+    func cancelPermissionRequest() {
+        resolvePermission(false, remember: false)
+    }
+
+    /// Kamerayı geçici olarak kapatır/açar (site izni değişmez).
+    func toggleCamera() {
+        webView.setCameraCaptureState(cameraState == .active ? .muted : .active, completionHandler: nil)
+    }
+
+    func toggleMicrophone() {
+        webView.setMicrophoneCaptureState(microphoneState == .active ? .muted : .active, completionHandler: nil)
+    }
+
+    /// Kamera ve mikrofonu tamamen durdurur.
+    func stopCapture() {
+        webView.setCameraCaptureState(.none, completionHandler: nil)
+        webView.setMicrophoneCaptureState(.none, completionHandler: nil)
+    }
+
+    private func updateTitle(_ pageTitle: String?, _ pageURL: URL?) {
+        let next: String
+        if let pageTitle, !pageTitle.isEmpty {
+            next = pageTitle
+        } else if let host = pageURL?.host() {
+            next = host
+        } else if pendingURL != nil, let placeholderTitle, !placeholderTitle.isEmpty {
+            next = placeholderTitle
+        } else {
+            next = pendingURL?.host() ?? "New Tab"
+        }
+        if next != title { title = next }
+    }
+
+    private func updateFaviconFromPage() {
+        guard let pageURL = webView.url, let host = pageURL.host() else { return }
+        if host == faviconHost, favicon != nil { return }
+
+        let script = """
+        (() => {
+          const link = document.querySelector('link[rel~="icon"]') || document.querySelector('link[rel="apple-touch-icon"]');
+          return link ? link.href : null;
+        })()
+        """
+        // Sayfanın kendi kodu bu sorguyu değiştiremesin diye ayrı dünyada çalışır.
+        webView.evaluateJavaScript(script, in: nil, in: .defaultClient) { [weak self] result in
+            let result = try? result.get()
+            let iconURL = (result as? String).flatMap { URL(string: $0) }
+                ?? URL(string: "/favicon.ico", relativeTo: pageURL)?.absoluteURL
+            Task { @MainActor [weak self] in
+                self?.fetchFavicon(from: iconURL, host: host)
+            }
+        }
+    }
+
+    private func fetchFavicon(from iconURL: URL?, host: String?) {
+        guard let iconURL else { return }
+        faviconHost = host
+        let isPrivate = isPrivate
+        Task { @MainActor [weak self] in
+            // Yalnızca http(s)/data simgeleri; gizli pencerede diske iz bırakmayan oturum.
+            guard let image = await FaviconCache.shared.image(for: iconURL, isPrivate: isPrivate) else { return }
+            self?.favicon = image
+        }
+    }
+}
+
+// MARK: - WKNavigationDelegate
+
+extension BrowserTab: WKNavigationDelegate {
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        preferences: WKWebpagePreferences
+    ) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
+        let policy = policy(for: navigationAction)
+        guard policy == .allow else { return (policy, preferences) }
+        // Site ayarları: alt çerçeveler de üst sayfanın ayarını izler.
+        let isMain = navigationAction.targetFrame?.isMainFrame ?? true
+        let host = isMain ? navigationAction.request.url?.host() : webView.url?.host()
+        if let host {
+            preferences.allowsContentJavaScript = SitePermissions.shared.isJavaScriptEnabled(for: host)
+            if isMain {
+                ContentBlocker.shared.apply(to: webView, host: host)
+                SiteStyles.shared.attach(to: webView)
+                PasswordAutofill.shared.attach(to: webView)
+            }
+        }
+        return (policy, preferences)
+    }
+
+    private static let webSchemes: Set<String> = ["http", "https", "file", "about", "data", "blob", "javascript", "webkit-extension"]
+
+    private func policy(for navigationAction: WKNavigationAction) -> WKNavigationActionPolicy {
+        if isPrerender {
+            let scheme = navigationAction.request.url?.scheme?.lowercased() ?? ""
+            if navigationAction.shouldPerformDownload || !Self.webSchemes.contains(scheme) { return .cancel }
+        }
+        if navigationAction.shouldPerformDownload { return .download }
+
+        // zoommtg:, facetime:, tel:, mailto:… web dışı bağlantılar Mac'teki uygulamada açılır; önce sorulur.
+        if let url = navigationAction.request.url, let scheme = url.scheme?.lowercased(), !Self.webSchemes.contains(scheme) {
+            openExternally(url, isLinkClick: navigationAction.navigationType == .linkActivated,
+                           isMainFrame: navigationAction.targetFrame?.isMainFrame ?? true)
+            return .cancel
+        }
+
+        if navigationAction.navigationType == .linkActivated, let url = navigationAction.request.url {
+            let flags = navigationAction.modifierFlags
+            // Gizli pencerede bağlantılar gizli kalır: yeni gizli pencerede açılır.
+            if isPrivate, flags.contains(.command) || flags.contains(.shift) {
+                if let store { MiniWindows.shared.openPrivate(url, store: store) }
+                return .cancel
+            }
+            // ⌘ + tık: bağlantıyı arka planda yeni sekmede aç.
+            if flags.contains(.command) {
+                store?.openTab(url: url, after: self, select: false)
+                return .cancel
+            }
+            // ⇧ + tık: Arc'taki gibi sayfanın üstünde önizleme (Peek).
+            if flags.contains(.shift), store?.peekTab !== self {
+                store?.openPeek(url: url)
+                return .cancel
+            }
+        }
+        return .allow
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+        navigationResponse.canShowMIMEType ? .allow : (isPrerender ? .cancel : .download)
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        download.delegate = DownloadManager.shared
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        download.delegate = DownloadManager.shared
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        // Yeni sayfaya geçildi: önceki sayfanın medyası ve bekleyen izin isteği artık geçersiz.
+        resetMedia()
+        cancelPermissionRequest()
+        dialogsSuppressed = false
+        recentDialogs = []
+        applySiteZoom()
+        reader = nil
+        isReaderAvailable = false
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if isMuted { MediaCenter.run("setMuted(true)", in: nil, of: webView) }
+        updateFaviconFromPage()
+        // Önceden yüklenen sayfa açılana kadar geçmişe ve eklentilere bildirilmez (açılınca bildirilir).
+        if isPrerender { return }
+        if !isPrivate, let url = webView.url { HistoryStore.shared.record(url: url, title: webView.title ?? "") }
+        if store?.peekTab !== self, !isMini { ExtensionManager.shared.didChange(self, [.loading, .title, .URL]) }
+        PageTranslator.shared.pageDidLoad(self)
+        ReaderMode.checkAvailability(of: self)
+        ReadingList.shared.markRead(url: webView.url)
+        if store?.selectedID == id {
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(1.2))
+                if self?.store?.selectedID == self?.id { self?.captureThumbnail() }
+            }
+        }
+        store?.scheduleSave()
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        webView.reload()
+    }
+}
+
+// MARK: - WKUIDelegate
+
+extension BrowserTab: WKUIDelegate {
+    /// Site kamera/mikrofon istediğinde: kayıtlı karar varsa uygulanır, yoksa sayfanın üstünde izin kartı çıkar.
+    func webView(
+        _ webView: WKWebView,
+        decideMediaCapturePermissionsFor origin: WKSecurityOrigin,
+        initiatedBy frame: WKFrameInfo,
+        type: WKMediaCaptureType
+    ) async -> WKPermissionDecision {
+        let devices: [MediaDevice] = switch type {
+        case .camera: [.camera]
+        case .microphone: [.microphone]
+        default: [.camera, .microphone]
+        }
+        let host = origin.host.isEmpty ? (webView.url?.host() ?? "") : origin.host
+        return await askPermission(host: host, devices: devices) ? .grant : .deny
+    }
+
+    /// Kayıtlı karar varsa onu uygular, yoksa sayfanın üstünde izin kartı gösterip kullanıcıyı bekler.
+    func askPermission(host: String, devices: [MediaDevice]) async -> Bool {
+        if isPrerender { return false }
+        if let saved = SitePermissions.shared.decision(for: host, devices: devices) { return saved }
+        // Aynı anda tek kart: önceki bekleyen istek reddedilir.
+        cancelPermissionRequest()
+        return await withCheckedContinuation { continuation in
+            permissionContinuation = continuation
+            permissionRequest = PermissionRequest(host: host, devices: devices)
+        }
+    }
+
+    /// Konum (macOS 27'nin açık arayüzü).
+    @available(macOS 27.0, *)
+    func webView(
+        _ webView: WKWebView,
+        requestGeolocationPermissionFor origin: WKSecurityOrigin,
+        initiatedBy frame: WKFrameInfo
+    ) async -> WKPermissionDecision {
+        let host = origin.host.isEmpty ? (webView.url?.host() ?? "") : origin.host
+        return await askPermission(host: host, devices: [.location]) ? .grant : .deny
+    }
+
+    /// Konum, eski macOS sürümleri için (WebKit'in Safari'nin de kullandığı iç arayüzü).
+    @objc(_webView:requestGeolocationPermissionForOrigin:initiatedByFrame:decisionHandler:)
+    func legacyGeolocationRequest(
+        _ webView: WKWebView,
+        origin: WKSecurityOrigin,
+        frame: WKFrameInfo,
+        decisionHandler: @escaping (Bool) -> Void
+    ) {
+        let host = origin.host.isEmpty ? (webView.url?.host() ?? "") : origin.host
+        Task { @MainActor in decisionHandler(await askPermission(host: host, devices: [.location])) }
+    }
+
+    /// Ekran paylaşımı (Meet, Zoom, Discord…): izin verilirse macOS'un ekran/pencere seçicisi açılır.
+    @objc(_webView:requestDisplayCapturePermissionForOrigin:initiatedByFrame:withSystemAudio:decisionHandler:)
+    func displayCaptureRequest(
+        _ webView: WKWebView,
+        origin: WKSecurityOrigin,
+        frame: WKFrameInfo,
+        withSystemAudio: Bool,
+        decisionHandler: @escaping (Int) -> Void
+    ) {
+        let host = origin.host.isEmpty ? (webView.url?.host() ?? "") : origin.host
+        Task { @MainActor in
+            // 0: reddet, 1: ekran seçici (WKDisplayCapturePermissionDecision)
+            decisionHandler(await askPermission(host: host, devices: [.screen]) ? 1 : 0)
+        }
+    }
+
+    /// target="_blank" ve window.open istekleri yeni sekmede açılır.
+    func webView(
+        _ webView: WKWebView,
+        createWebViewWith configuration: WKWebViewConfiguration,
+        for navigationAction: WKNavigationAction,
+        windowFeatures: WKWindowFeatures
+    ) -> WKWebView? {
+        if isPrerender { return nil }
+        // Gizli sayfanın açtığı pencereler normal sekmeye düşmesin: aynı gizli pencerede açılır.
+        if isPrivate {
+            if navigationAction.request.url != nil { webView.load(navigationAction.request) }
+            return nil
+        }
+        return store?.openTab(url: nil, configuration: configuration, after: self).webView
+    }
+
+    func webViewDidClose(_ webView: WKWebView) {
+        if isMini { webView.window?.performClose(nil); return }
+        store?.close(self)
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo) async {
+        _ = await presentDialog(message: message, frame: frame, buttons: ["OK"])
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo) async -> Bool {
+        await presentDialog(message: message, frame: frame, buttons: ["OK", "Cancel"])?.button == 0
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?, initiatedByFrame frame: WKFrameInfo) async -> String? {
+        guard let result = await presentDialog(message: prompt, frame: frame, buttons: ["OK", "Cancel"], input: defaultText ?? ""),
+              result.button == 0 else { return nil }
+        return result.text
+    }
+
+    /// Web dışı bir bağlantıyı Mac'teki uygulamasında açar. Sayfa kendiliğinden (tıklamasız) ya da
+    /// bir reklam çerçevesinden uygulama açamaz; her açılış kullanıcıya sorulur (mailto tıklaması hariç).
+    private func openExternally(_ url: URL, isLinkClick: Bool, isMainFrame: Bool) {
+        guard isLinkClick || isMainFrame else { return }
+        guard let appURL = NSWorkspace.shared.urlForApplication(toOpen: url) else {
+            if isLinkClick { store?.showToast("No app can open this link", icon: "exclamationmark.triangle") }
+            return
+        }
+        if url.scheme?.lowercased() == "mailto", isLinkClick {
+            NSWorkspace.shared.open(url)
+            return
+        }
+        // Art arda açma denemeleri tek soruya iner.
+        guard Date().timeIntervalSince(lastExternalPrompt) > 3, let window = webView.window, window.attachedSheet == nil else { return }
+        lastExternalPrompt = Date()
+        let appName = FileManager.default.displayName(atPath: appURL.path).replacingOccurrences(of: ".app", with: "")
+        let host = webView.url?.host() ?? "This page"
+        let alert = NSAlert()
+        alert.messageText = "\(host) wants to open “\(appName)”"
+        alert.informativeText = "Link: \(url.absoluteString.prefix(120))"
+        alert.icon = NSWorkspace.shared.icon(forFile: appURL.path)
+        alert.addButton(withTitle: "Open")
+        alert.addButton(withTitle: "Cancel")
+        alert.buttons.last?.keyEquivalent = "\u{1b}"
+        alert.beginSheetModal(for: window) { response in
+            if response == .alertFirstButtonReturn { NSWorkspace.shared.open(url) }
+        }
+    }
+
+    /// Sayfa iletişim kutusu. Eskiden uygulama genelinde modaldı: bir site art arda alert açarak
+    /// tüm tarayıcıyı kilitleyebiliyordu. Artık yalnızca kendi penceresine bağlı bir sayfa (sheet);
+    /// başlıkta kutuyu açan çerçevenin gerçek kökeni yazar ve sık açılırsa susturulabilir.
+    private func presentDialog(message: String, frame: WKFrameInfo, buttons: [String], input: String? = nil) async -> (button: Int, text: String)? {
+        if isPrerender { return nil }
+        guard !dialogsSuppressed else { return nil }
+        // Arka plandaki sekme iletişim kutusu açarsa önce o sekmeye geçilir (Chrome gibi).
+        if webView.window == nil, let store, store.tabs.contains(where: { $0 === self }) {
+            store.select(self)
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        guard let window = webView.window, window.attachedSheet == nil else { return nil }
+
+        let now = Date()
+        recentDialogs = recentDialogs.filter { now.timeIntervalSince($0) < 15 } + [now]
+
+        let alert = NSAlert()
+        let origin = frame.securityOrigin
+        let host = origin.host.isEmpty ? (webView.url?.host() ?? "This page") : origin.host
+        alert.messageText = "\(host) says:"
+        alert.informativeText = message.count > 2000 ? String(message.prefix(2000)) + "…" : message
+        buttons.forEach { alert.addButton(withTitle: $0) }
+        if buttons.count > 1 { alert.buttons.last?.keyEquivalent = "\u{1b}" }
+        var field: NSTextField?
+        if let input {
+            let textField = NSTextField(string: input)
+            textField.frame = NSRect(x: 0, y: 0, width: 300, height: 24)
+            alert.accessoryView = textField
+            alert.window.initialFirstResponder = textField
+            field = textField
+        }
+        if recentDialogs.count > 2 {
+            alert.showsSuppressionButton = true
+            alert.suppressionButton?.title = "Prevent this page from creating more dialogs"
+        }
+        let response = await withCheckedContinuation { continuation in
+            alert.beginSheetModal(for: window) { continuation.resume(returning: $0) }
+        }
+        if alert.suppressionButton?.state == .on { dialogsSuppressed = true }
+        let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+        return (index, field?.stringValue ?? "")
+    }
+
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo) async -> [URL]? {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.canChooseDirectories = parameters.allowsDirectories
+        panel.canChooseFiles = true
+        return panel.runModal() == .OK ? panel.urls : nil
+    }
+}
+
+// MARK: - Web eklentileri
+
+extension BrowserTab: WKWebExtensionTab {
+    func window(for context: WKWebExtensionContext) -> (any WKWebExtensionWindow)? {
+        ExtensionManager.shared.window
+    }
+
+    func indexInWindow(for context: WKWebExtensionContext) -> Int {
+        store?.orderedTabs.firstIndex { $0 === self } ?? NSNotFound
+    }
+
+    func webView(for context: WKWebExtensionContext) -> WKWebView? { webView }
+    func title(for context: WKWebExtensionContext) -> String? { title }
+    func isPinned(for context: WKWebExtensionContext) -> Bool { isPinned || isFavorite }
+    func url(for context: WKWebExtensionContext) -> URL? { displayURL }
+    func isLoadingComplete(for context: WKWebExtensionContext) -> Bool { !isLoading }
+    func isSelected(for context: WKWebExtensionContext) -> Bool { store?.selectedID == id }
+    func isPlayingAudio(for context: WKWebExtensionContext) -> Bool { media?.isAudible ?? false }
+    func isMuted(for context: WKWebExtensionContext) -> Bool { isMuted }
+
+    func setMuted(_ muted: Bool, for context: WKWebExtensionContext, completionHandler: @escaping ((any Error)?) -> Void) {
+        setMuted(muted)
+        completionHandler(nil)
+    }
+
+    func activate(for context: WKWebExtensionContext, completionHandler: @escaping ((any Error)?) -> Void) {
+        store?.select(self)
+        completionHandler(nil)
+    }
+
+    func close(for context: WKWebExtensionContext, completionHandler: @escaping ((any Error)?) -> Void) {
+        store?.close(self)
+        completionHandler(nil)
+    }
+
+    func loadURL(_ url: URL, for context: WKWebExtensionContext, completionHandler: @escaping ((any Error)?) -> Void) {
+        load(url)
+        completionHandler(nil)
+    }
+
+    func reload(fromOrigin: Bool, for context: WKWebExtensionContext, completionHandler: @escaping ((any Error)?) -> Void) {
+        _ = fromOrigin ? webView.reloadFromOrigin() : webView.reload()
+        completionHandler(nil)
+    }
+
+    func goBack(for context: WKWebExtensionContext, completionHandler: @escaping ((any Error)?) -> Void) {
+        webView.goBack()
+        completionHandler(nil)
+    }
+
+    func goForward(for context: WKWebExtensionContext, completionHandler: @escaping ((any Error)?) -> Void) {
+        webView.goForward()
+        completionHandler(nil)
+    }
+}
+
+// MARK: - Bildirim rozeti
+
+extension BrowserTab {
+    private static let leadingCount = try! NSRegularExpression(pattern: #"^\s*[\(\[](\d{1,4}\+?)[\)\]]\s*"#)
+    private static let inlineCount = try! NSRegularExpression(pattern: #"\((\d{1,3}\+?)\)\s*[-–—|]"#)
+
+    /// Sitenin başlığa yazdığı okunmamış sayısı: "(3) WhatsApp", "[12] Discord", "Gelen Kutusu (5) - Gmail".
+    /// Arc'taki gibi kenar çubuğunda rozet olarak gösterilir.
+    var notificationBadge: String? {
+        let range = NSRange(title.startIndex..., in: title)
+        // Başlığın ortasındaki sayı yalnızca e-posta sayfalarında okunur ("Film (2024) - IMDb" rozet olmasın).
+        let lower = title.lowercased()
+        let isMail = lower.contains("mail") || lower.contains("inbox") || lower.contains("gelen kutusu") || lower.contains("outlook")
+        for regex in isMail ? [Self.leadingCount, Self.inlineCount] : [Self.leadingCount] {
+            if let match = regex.firstMatch(in: title, range: range), let r = Range(match.range(at: 1), in: title) {
+                let value = String(title[r])
+                guard value != "0" else { return nil }
+                return (Int(value.filter(\.isNumber)) ?? 0) > 99 ? "99+" : value
+            }
+        }
+        return nil
+    }
+
+    /// Başlıktaki "(3) " öneki olmadan: sayı zaten rozette görünür.
+    var cleanTitle: String {
+        let range = NSRange(title.startIndex..., in: title)
+        return Self.leadingCount.stringByReplacingMatches(in: title, range: range, withTemplate: "")
+    }
+}

@@ -1,0 +1,22 @@
+# Swift / macOS build outputs
+.build/
+build/
+.swiftpm/
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+DerivedData/
+
+# macOS metadata
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Promo (Remotion) build & dependencies
+promo/node_modules/
+promo/out/
+promo/public/*.wav
+promo/.remotion/
+
+# Local AI / logs
+*.log
