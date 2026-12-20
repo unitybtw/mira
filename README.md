@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="Resources/AppIcon-1024.png" width="112" height="112" alt="Mira Browser Icon" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="Resources/AppIcon-Dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="Resources/AppIcon-Light.png" />
+    <img src="Resources/AppIcon-1024.png" width="112" height="112" alt="Mira Browser Icon" />
+  </picture>
 </p>
 
 <h1 align="center">Mira</h1>

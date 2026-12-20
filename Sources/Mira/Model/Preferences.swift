@@ -131,14 +131,55 @@ final class Preferences: ObservableObject {
         }
     }
 
-    /// NSApp'e uygulanır; pencereler, Ayarlar ve web sayfaları (prefers-color-scheme) birlikte değişir.
+    /// NSApp'e uygulanır; pencereler, Ayarlar, Dock simgesi ve web sayfaları (prefers-color-scheme) birlikte değişir.
     func applyAppearance() {
         switch appearance {
         case .system: NSApp.appearance = nil
         case .light: NSApp.appearance = NSAppearance(named: .aqua)
         case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
         }
+        syncAppIcon()
     }
+
+    private var lastAppliedDarkIcon: Bool?
+    private var cachedDarkIcon: NSImage?
+    private var cachedLightIcon: NSImage?
+
+    /// Dock simgesini etkin açık/koyu görünüme göre günceller (sistem modu veya uygulama ayarı).
+    func syncAppIcon() {
+        let isDark: Bool
+        switch appearance {
+        case .dark:
+            isDark = true
+        case .light:
+            isDark = false
+        case .system:
+            if let match = NSApp?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) {
+                isDark = match == .darkAqua
+            } else {
+                isDark = UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
+            }
+        }
+        guard lastAppliedDarkIcon != isDark else { return }
+        let image: NSImage?
+        if isDark {
+            if cachedDarkIcon == nil, let url = Bundle.main.url(forResource: "AppIcon-Dark", withExtension: "png") {
+                cachedDarkIcon = NSImage(contentsOf: url)
+            }
+            image = cachedDarkIcon
+        } else {
+            if cachedLightIcon == nil, let url = Bundle.main.url(forResource: "AppIcon-Light", withExtension: "png") {
+                cachedLightIcon = NSImage(contentsOf: url)
+            }
+            image = cachedLightIcon
+        }
+        if let image {
+            lastAppliedDarkIcon = isDark
+            NSApp?.applicationIconImage = image
+        }
+    }
+
+    private var themeObserver: NSObjectProtocol?
 
     @Published var externalLinkMode: ExternalLinkMode {
         didSet { defaults.set(externalLinkMode.rawValue, forKey: "mira.externalLinkMode") }
@@ -154,6 +195,16 @@ final class Preferences: ObservableObject {
         sidebarStyle = SidebarStyle(rawValue: defaults.string(forKey: "mira.sidebarStyle") ?? "") ?? .arc
         appearance = AppearanceMode(rawValue: defaults.string(forKey: "mira.appearance") ?? "") ?? .system
         externalLinkMode = ExternalLinkMode(rawValue: defaults.string(forKey: "mira.externalLinkMode") ?? "") ?? .miniWindow
+        themeObserver = DistributedNotificationCenter.default().addObserver(
+            forName: NSNotification.Name("AppleInterfaceThemeChangedNotification"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                // Sistem görünümü güncellendikten kısa bir an sonra yeni simgeyi uygula.
+                DispatchQueue.main.async { self?.syncAppIcon() }
+            }
+        }
     }
 
     // MARK: - Varsayılan tarayıcı

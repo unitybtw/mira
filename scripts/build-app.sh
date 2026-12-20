@@ -13,6 +13,8 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/Mira" "$APP/Contents/MacOS/Mira"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+cp Resources/AppIcon-Dark.png "$APP/Contents/Resources/AppIcon-Dark.png"
+cp Resources/AppIcon-Light.png "$APP/Contents/Resources/AppIcon-Light.png"
 
 # Ad-hoc imza: yerelde çalıştırmak için yeterli. Dağıtım için Developer ID gerekir.
 # Ad-hoc imzanın varsayılan kimliği her derlemede değişir; macOS da kamera/mikrofon/konum

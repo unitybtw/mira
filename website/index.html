@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mira, a browser for the Mac</title>
   <meta name="description" content="Mira is a browser for the Mac. Tabs sit in a sidebar, sorted into spaces; the page gets the rest of the screen; the AI runs on your Mac.">
+  <link rel="icon" href="assets/favicon.png" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="assets/icon-light.png" media="(prefers-color-scheme: light)">
   <link rel="icon" href="assets/favicon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -14,11 +16,19 @@
 <body data-space="personal">
 
 <header class="nav">
-  <a class="brand" href="#"><img src="assets/icon.png" alt="" width="28" height="28"><span>Mira</span></a>
+  <a class="brand" href="#">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/icon-dark.png">
+      <source media="(prefers-color-scheme: light)" srcset="assets/icon-light.png">
+      <img src="assets/icon.png" alt="" width="28" height="28">
+    </picture>
+    <span>Mira</span>
+  </a>
   <nav aria-label="On this page">
     <a href="#features">Features</a>
     <a href="#privacy">Privacy</a>
     <a href="#command">Command bar</a>
+    <a href="https://github.com/unitybtw/mira" target="_blank" rel="noopener">GitHub</a>
   </nav>
   <a class="button small" href="#download">Download for Mac</a>
 </header>
@@ -139,17 +149,21 @@
   </section>
 
   <section id="download" class="download">
-    <img src="assets/icon.png" alt="" width="112" height="112" class="download-icon">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/icon-dark.png">
+      <source media="(prefers-color-scheme: light)" srcset="assets/icon-light.png">
+      <img src="assets/icon.png" alt="" width="112" height="112" class="download-icon">
+    </picture>
     <h2>Try Mira.</h2>
-    <p>Free. Installing is as easy as dragging it to your Applications folder.</p>
-    <a class="button large" href="download/Mira.dmg" download>Download Mira</a>
-    <p class="fineprint">macOS 15.4 or later, Macs with Apple silicon. Mira is in development; macOS may ask you to confirm the first time you open it.</p>
+    <p>Open source and free. Build from source with Xcode Command Line Tools on macOS.</p>
+    <a class="button large" href="https://github.com/unitybtw/mira" target="_blank" rel="noopener">View on GitHub</a>
+    <p class="fineprint">macOS 15.4 or later · MIT License · No Xcode required to build.</p>
   </section>
 </main>
 
 <footer class="footer">
   <span>Mira</span>
-  <span>Made for the Mac.</span>
+  <span><a href="https://github.com/unitybtw/mira" target="_blank" rel="noopener">Open source on GitHub</a> · Made for the Mac.</span>
 </footer>
 
 <script src="app.js"></script>

@@ -20,3 +20,6 @@ promo/.remotion/
 
 # Local AI / logs
 *.log
+
+# Vercel
+.vercel/

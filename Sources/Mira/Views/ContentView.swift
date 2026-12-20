@@ -129,7 +129,10 @@ struct ContentView: View {
                 withAnimation(.spring(response: 0.5, dampingFraction: 0.88)) { store.hasLaunched = true }
             }
         }
-        .onChange(of: systemScheme) { withAnimation(.easeInOut(duration: 0.4)) { store.colorScheme = systemScheme } }
+        .onChange(of: systemScheme) {
+            withAnimation(.easeInOut(duration: 0.4)) { store.colorScheme = systemScheme }
+            Preferences.shared.syncAppIcon()
+        }
         .onChange(of: store.isSidebarVisible) { isPeekingSidebar = false }
     }
 
