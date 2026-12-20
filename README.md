@@ -22,7 +22,7 @@
 
 <p align="center">
   <a href="https://mira-browser.vercel.app">
-    <img src="website/assets/mira-window.png" width="900" alt="Mira browser running on macOS" />
+    <img src="website/assets/mira-split.jpg" width="900" alt="Mira browser running on macOS with Split View and Liquid Glass Command Bar" />
   </a>
 </p>
 
