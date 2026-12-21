@@ -16,6 +16,7 @@ DerivedData/
 promo/node_modules/
 promo/out/
 promo/public/*.wav
+promo/public/star/*.wav
 promo/.remotion/
 
 # Local AI / logs

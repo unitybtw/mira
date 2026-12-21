@@ -57,6 +57,10 @@ let ratio = 0.56; // yan yana görünümdeki bölücü
 const base = { x2: 0.5, y2: 0.5, r2: 0, belt: 0, shell: 0, tail: 0, glow: 1, dust: 1, ink: WHITE, b: DWARF };
 const SCENES = {
   hero: () => ({ ...base, sky: "#2b1fe0", sky2: "#6a2bf2", a: star("#e6195f", "#ff6a2b", "#ffd84f", "#ffb0cf"), belt: 1, ...heroStar() }),
+  film: () => {
+    const f = filmNow();
+    return { ...base, sky: f.sky, sky2: f.sky2, ink: f.ink, a: f.star, ...eclipse };
+  },
   spaces: () => {
     const s = SPACES[space];
     return { ...base, sky: s.sky, sky2: s.sky2, a: s.star, belt: 0.7, ...(narrow() ? { x: 0.8, y: 0.72, r: 0.52 } : { x: 0.76, y: 0.5, r: 0.38 }) };
@@ -77,6 +81,46 @@ const SCENES = {
   get: () => ({ ...base, sky: "#ffc21a", sky2: "#ff8a3c", ink: NIGHT, a: star("#ff3d3d", "#ff7a2e", "#fff2b0", "#fff6da"), belt: 0.8,
     ...(narrow() ? { x: 0.5, y: 1.14, r: 0.72 } : { x: 0.5, y: 1.3, r: 0.72 }) }),
 };
+
+/* ---------- Film: gökyüzü ve yıldız, oynayan sahnenin renklerini izler ---------- */
+const reel = $("#reel"), playButton = $("#play"), screenBox = $("#screen");
+const FILM = [ // [saniye, gökyüzü, gökyüzü 2, yıldız, koyu yazı]
+  [0, "#07031c", "#0c0530", star("#8c0f3a", "#e8324f", "#ff9a6b", "#ff9fbf")],
+  [2, "#07031c", "#0c0530", star("#e6195f", "#ff6a2b", "#ffd84f", "#ffb0cf")],
+  [3.5, "#07031c", "#0c0530", star("#1b3dff", "#5aa8ff", "#e8fbff", "#c5dcff")],
+  [4.3, "#07031c", "#0c0530", star("#00a7b5", "#4be3cf", "#f4ffe0", "#c6fff2")],
+  [5, "#07031c", "#0c0530", star("#8c0f3a", "#e8324f", "#ff9a6b", "#ff9fbf")],
+  [6, "#2b1fe0", "#6a2bf2", star("#e6195f", "#ff6a2b", "#ffd84f", "#ffb0cf")],
+  [9.9, "#d41c5c", "#a3107a", star("#ff6a00", "#ffae1a", "#fff3b8", "#ffe3c2")],
+  [14, "#0b57d0", "#0a2f9c", star("#00a7b5", "#4be3cf", "#f4ffe0", "#c6fff2")],
+  [15, "#5620b5", "#30107e", star("#ff2e7e", "#ff7fa0", "#ffe4c4", "#ffc4dd")],
+  [16, "#d41c5c", "#a3107a", star("#ff6a00", "#ffae1a", "#fff3b8", "#ffe3c2")],
+  [17.9, "#00705f", "#004a63", star("#ff4a1f", "#ff9a2b", "#fff0a0", "#ffd9b8")],
+  [23.9, "#d23a06", "#a81445", star("#ff8a00", "#ffc21a", "#fffbd8", "#fff0c0")],
+  [31.9, "#8d1187", "#4d1296", star("#3b5bff", "#76c6ff", "#f2fffb", "#d2e9ff")],
+  [37.9, "#1a2fc0", "#5a1fb0", star("#ff2f6d", "#ff8a3d", "#ffe58a", "#ffc2d4")],
+  [40, "#00705f", "#004a63", star("#ff2f6d", "#ff8a3d", "#ffe58a", "#ffc2d4")],
+  [41.5, "#c4300a", "#a81445", star("#ff8a00", "#ffc21a", "#fffbd8", "#fff0c0")],
+  [43, "#0b57d0", "#0a2f9c", star("#e6195f", "#ff6a2b", "#ffd84f", "#ffb0cf")],
+  [44.5, "#8d1187", "#4d1296", star("#3b5bff", "#76c6ff", "#f2fffb", "#d2e9ff")],
+  [46, "#ffc21a", "#ff8f2e", star("#ff3d3d", "#ff7a2e", "#fff2b0", "#fff6da"), true],
+].map(([at, sky, sky2, s, dark]) => ({ at, sky, sky2, star: s, ink: dark ? NIGHT : WHITE }));
+const LOBBY = { sky: "#0a0428", sky2: "#1c0a52", star: star("#e6195f", "#ff6a2b", "#ffd84f", "#ffb0cf"), ink: WHITE };
+const FLASHES = [6, 14, 15, 16, 18.7, 22, 25, 27.8, 29.2, 30.8, 34, 40, 41.5, 43, 44.5, 46];
+const filmNow = () => (reel.currentTime > 0 ? FILM.findLast((f) => f.at <= reel.currentTime) : LOBBY);
+let eclipse = { x: 0.5, y: 0.55, r: 0.4 }, reelTime = 0;
+function playFilm() { reel.play().catch(() => {}); }
+reel.controls = false;
+playButton.hidden = false;
+playButton.addEventListener("click", () => { playFilm(); reel.focus({ preventScroll: true }); });
+reel.addEventListener("play", () => { playButton.hidden = true; reel.controls = true; });
+$$("[data-play]").forEach((a) => a.addEventListener("click", playFilm));
+/* Film ekrandan çıkınca durur; bağlantıyla başlatıldığında ekrana gelmesi beklenir. */
+let filmSeen = false;
+new IntersectionObserver(([e]) => {
+  if (e.intersectionRatio > 0.5) filmSeen = true;
+  else if (filmSeen && e.intersectionRatio < 0.2) { filmSeen = false; if (!document.fullscreenElement) reel.pause(); }
+}, { threshold: [0, 0.2, 0.5, 0.6] }).observe(screenBox);
 
 /* Açılışta yıldızın yeri: noktasız ı harfinin tam üstü. */
 const iota = $("#iota"), baseline = $("#base"), word = $("#word");
@@ -101,9 +145,13 @@ function measure() {
     const from = name === "hero" ? 0 : top - vh * 0.04, to = name === "hero" ? vh * 0.06 : top + slack + vh * 0.04;
     return { name, from, to };
   });
+  // Yıldız, film ekranının tam arkasında durur.
+  const sb = screenBox.getBoundingClientRect(), st = $("#film").getBoundingClientRect().top;
+  eclipse = { x: (sb.left + sb.width / 2) / vw, y: (sb.top - st + sb.height / 2) / vh, r: (narrow() ? Math.max(sb.width * 0.43, sb.height * 0.62) : sb.height * 0.585) / unit() };
+  const order = stops.map((s) => s.name);
   docks = $$(".panel").map((el) => {
     const d = el.parentElement, r = d.getBoundingClientRect();
-    return { el, n: +el.dataset.panel, w: el.offsetWidth, h: el.offsetHeight, x: r.left + el.offsetLeft - d.offsetLeft + el.offsetWidth / 2, y: r.top + scrollY + el.offsetTop - d.offsetTop + el.offsetHeight / 2 };
+    return { el, n: +el.dataset.panel, home: order.indexOf(el.closest("[data-scene]").dataset.scene), w: el.offsetWidth, h: el.offsetHeight, x: r.left + el.offsetLeft - d.offsetLeft + el.offsetWidth / 2, y: r.top + scrollY + el.offsetTop - d.offsetTop + el.offsetHeight / 2 };
   });
 }
 
@@ -177,6 +225,11 @@ function frame(now) {
   const ink = css(s.ink);
   if (ink !== inkNow) root.style.setProperty("--ink", (inkNow = ink));
 
+  // Filmdeki parlamalarda sayfanın yıldızı da parlar.
+  const rt = reel.currentTime;
+  if (rt > reelTime && rt - reelTime < 0.5 && FLASHES.some((f) => f > reelTime && f <= rt)) flare(1);
+  reelTime = rt;
+
   panels(g, view, y);
   if (scene) { tune(raw); scene.render(view, dt); }
   else {
@@ -185,12 +238,12 @@ function frame(now) {
   }
 }
 
-/* Paneller açılışta yıldızın etrafında döner, sırası gelen kendi bölümüne iner. */
+/* Paneller açılışta yıldızın etrafında döner, sırası gelen kendi bölümüne iner (home: bölümün sırası). */
 const ORBIT = [0, 0.9, 2.5, 4.0, 5.4], SIZE = [0, 112, 180, 186, 106];
 function panels(g, v, y) {
   const small = narrow() ? 0.52 : clamp(vw / 1440, 0.72, 1.25);
   for (const d of docks) {
-    const land = paused ? 1 : smooth(clamp((g - (d.n - 1) - 0.12) / 0.8));
+    const land = paused ? 1 : smooth(clamp((g - (d.home - 1) - 0.12) / 0.8));
     if (land >= 1) {
       if (d.state !== "docked") { d.state = "docked"; d.el.classList.remove("flying"); for (const k of ["opacity", "visibility", "zIndex", "transform"]) d.el.style[k] = ""; }
       continue;
@@ -206,7 +259,7 @@ function panels(g, v, y) {
     // İnişte hafif bir yay çizer.
     const arc = Math.sin(land * Math.PI) * -60;
     const X = lerp(cx, tx, land) - tx, Y = lerp(cy, ty, land) + arc - ty;
-    const visible = d.n === 1 ? 1 : Math.max(clamp(1 - g * 2.4), clamp((g - (d.n - 1)) * 5));
+    const visible = Math.max(clamp(1 - g * 2.4), clamp((g - (d.home - 1)) * 5));
     d.el.style.opacity = visible;
     d.el.style.visibility = visible < 0.01 ? "hidden" : "";
     d.el.style.zIndex = oz < 0 && land < 0.35 ? 1 : 3;
@@ -365,7 +418,7 @@ document.addEventListener("pointerleave", () => { pointer = false; });
 addEventListener("scroll", () => root.classList.toggle("scrolled", scrollY > innerHeight * 0.5), { passive: true });
 /* Yıldıza tıklayınca parlar. */
 addEventListener("click", (e) => {
-  if (e.target.closest("a, button, input, .panel, .land, .cmd")) return;
+  if (e.target.closest("a, button, input, .panel, .land, .cmd, .screen")) return;
   const s = SCENES[stops[Math.round(position(scrollY))].name](), r = s.r * unit();
   const top = Math.round(position(scrollY)) === 0 ? scrollY : 0;
   if (Math.hypot(e.clientX - s.x * vw, e.clientY - (s.y * vh - top)) < r * 1.1) flare(1);

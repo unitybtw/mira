@@ -68,8 +68,9 @@ h2 {
 .letters { display: block; }
 .letters i { font-style: normal; display: inline-block; font-variation-settings: "wdth" 100; }
 .letters b { display: inline-block; width: 0; height: 0; }
-.hero-copy { position: absolute; z-index: 4; right: var(--pad); top: clamp(92px, 13vh, 140px); width: clamp(350px, 25vw, 440px); }
-.hero-copy .btn { padding-inline: 20px; }
+.hero-copy { position: absolute; z-index: 4; right: var(--pad); top: clamp(92px, 13vh, 140px); width: clamp(380px, 26.5vw, 450px); }
+.hero-copy .btn { padding-inline: 18px; }
+.hero-copy .actions { gap: 8px; }
 .lede { font: 700 clamp(24px, 2.15vw, 36px)/1.08 var(--display); font-variation-settings: "wdth" 92; letter-spacing: -0.015em; margin-bottom: 16px; text-wrap: balance; }
 
 /* Bölümler */
@@ -81,6 +82,31 @@ h2 {
 .split .text p { margin: 0; }
 .command { justify-items: center; text-align: center; }
 .command .text p { margin-inline: auto; }
+
+/* Film: ekran, tutulmadaki gibi yıldızın önüne geçer. */
+.film { align-content: center; justify-items: center; gap: clamp(30px, 6.5vh, 70px); padding-block: 84px 56px; }
+.film h2 { position: relative; z-index: 4; text-align: center; font-size: clamp(38px, min(5.3vw, 9vh), 88px); }
+.screen {
+  position: relative; z-index: 3; width: min(1240px, 100%, (100svh - 310px) * 16 / 9); min-width: min(100%, 480px); aspect-ratio: 16 / 9;
+  border-radius: clamp(14px, 1.8vw, 26px); overflow: hidden; background: #07031c; box-shadow: 0 50px 110px -30px rgb(4 0 30 / 0.7);
+}
+.screen video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.play {
+  position: absolute; inset: 0; width: 100%; border: 0; padding: 0; background: rgb(7 3 28 / 0.34); color: #fff; font-weight: 650;
+  display: grid; place-content: center; justify-items: center; gap: 18px; transition: background 0.3s;
+}
+.play[hidden] { display: none; }
+.play:hover { background: rgb(7 3 28 / 0.18); }
+.play:focus-visible { outline-offset: -6px; }
+.disc {
+  width: clamp(76px, 9vw, 124px); aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; color: var(--night);
+  background: radial-gradient(circle at 36% 30%, #fff3b8, #ffc21a 48%, #ff7a2e); box-shadow: 0 0 60px 8px rgb(255 160 50 / 0.55);
+  transition: transform 0.35s cubic-bezier(0.2, 1.6, 0.4, 1), box-shadow 0.35s;
+}
+.disc svg { width: 44%; fill: currentColor; }
+.disc + span { padding: 9px 16px; border-radius: 14px; background: var(--night); }
+.play:hover .disc { transform: scale(1.09); box-shadow: 0 0 90px 18px rgb(255 160 50 / 0.7); }
+.play:active .disc { transform: scale(0.96); }
 
 .picks { position: relative; z-index: 4; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 28px; }
 .command .picks { justify-content: center; margin-top: 0; }

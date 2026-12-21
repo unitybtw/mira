@@ -5,7 +5,9 @@
     "studio": "remotion studio",
     "render": "remotion render MiraWide out/mira-16x9.mp4 && remotion render MiraTall out/mira-9x16.mp4",
     "voice": "tts/.venv/bin/python scripts/voice.py af_heart && python3 scripts/timeline.py && tts/.venv/bin/python scripts/film_music.py",
-    "film": "remotion render MiraFilm out/mira-film.mp4 && ffmpeg -y -i out/mira-film.mp4 -c:v copy -af loudnorm=I=-16:TP=-1.5 -c:a aac -b:a 192k out/mira-film-n.mp4 && mv out/mira-film-n.mp4 out/mira-film.mp4"
+    "film": "remotion render MiraFilm out/mira-film.mp4 && ffmpeg -y -i out/mira-film.mp4 -c:v copy -af loudnorm=I=-16:TP=-1.5 -c:a aac -b:a 192k out/mira-film-n.mp4 && mv out/mira-film-n.mp4 out/mira-film.mp4",
+    "star:sound": "tts/.venv/bin/python scripts/star_voice.py && python3 scripts/star_timeline.py && tts/.venv/bin/python scripts/star_audio.py",
+    "star": "remotion render MiraStar out/mira-star-raw.mp4 --gl=angle --concurrency=5 --crf=15 --jpeg-quality=95 --color-space=bt709 --audio-bitrate=320k && bash scripts/star_finish.sh"
   },
   "dependencies": {
     "@remotion/cli": "^4.0.550",

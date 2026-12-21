@@ -27,7 +27,7 @@ const NOISE = /* glsl */ `
 `;
 
 const STAR_VERT = /* glsl */ `
-  uniform float uTime, uFlare, uPullAmt;
+  uniform float uTime, uFlare, uPullAmt, uRelief;
   uniform vec3 uPull;
   varying vec3 vPos, vNormalV, vView;
   ${NOISE}
@@ -36,7 +36,7 @@ const STAR_VERT = /* glsl */ `
     float breathe = noise(n * 1.3 + uTime * 0.22) * 0.055 + noise(n * 2.6 - uTime * 0.3) * 0.02;
     // Yıldız imlece doğru hafifçe kabarır.
     float pull = pow(max(dot(n, uPull), 0.0), 5.0) * uPullAmt * 0.16;
-    float d = 1.0 + breathe * (1.0 + uFlare * 1.6) + pull + uFlare * 0.06;
+    float d = 1.0 + breathe * uRelief * (1.0 + uFlare * 1.6) + pull + uFlare * 0.06;
     vPos = n;
     vec4 mv = modelViewMatrix * vec4(n * d, 1.0);
     vNormalV = normalize(normalMatrix * n);
@@ -101,7 +101,7 @@ const GLOW_FRAG = /* glsl */ `
 const DUST_VERT = /* glsl */ `
   attribute vec4 aSeed;
   attribute vec3 aDir;
-  uniform float uTime, uBelt, uShell, uTail, uSize, uRadius, uDpr;
+  uniform float uTime, uBelt, uShell, uTail, uSize, uRadius, uDpr, uDist;
   uniform vec2 uTailVec;
   varying float vAlpha, vMix;
   void main() {
@@ -131,7 +131,7 @@ const DUST_VERT = /* glsl */ `
     vec4 mv = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mv;
     float size = mix(1.1, 3.4, aSeed.w * aSeed.w);
-    gl_PointSize = size * uDpr * uSize * (1600.0 / -mv.z);
+    gl_PointSize = size * uDpr * uSize * (uDist / -mv.z);
     float tailFade = (1.0 - along) * smoothstep(0.0, 0.04, along);
     vAlpha = min(sum, 1.0) * mix(0.9, tailFade, uTail / sum);
     vMix = aSeed.y;
@@ -165,12 +165,23 @@ const WAVE_VERT = /* glsl */ `
   }
 `;
 
-export function createStar(canvas) {
-  const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "high-performance" });
+/* Sabit tohumlu rastgelelik: tozlar her açılışta (ve filmin her karesinde) aynı yerdedir. */
+function seeded(a) {
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function createStar(canvas, { distance = CAMERA_DISTANCE, relief = 1, ...options } = {}) {
+  const random = seeded(332);
+  const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "high-performance", ...options });
   renderer.setClearColor(0x000000, 0);
   const scene = new Scene();
   const camera = new PerspectiveCamera(40, 1, 10, 6000);
-  camera.position.z = CAMERA_DISTANCE;
+  camera.position.z = distance;
 
   const premultiplied = {
     transparent: true, depthWrite: false,
@@ -179,7 +190,7 @@ export function createStar(canvas) {
 
   function makeStar(detail) {
     const u = {
-      uTime: { value: 0 }, uFlare: { value: 0 }, uGlow: { value: 1 },
+      uTime: { value: 0 }, uFlare: { value: 0 }, uGlow: { value: 1 }, uRelief: { value: relief },
       uDeep: { value: new Vector3() }, uMid: { value: new Vector3() },
       uHot: { value: new Vector3() }, uRim: { value: new Vector3() },
       uPull: { value: new Vector3(0, 0, 1) }, uPullAmt: { value: 0 },
@@ -202,7 +213,7 @@ export function createStar(canvas) {
   const seeds = new Float32Array(COUNT * 4);
   const dirs = new Float32Array(COUNT * 3);
   for (let i = 0; i < COUNT; i++) {
-    for (let k = 0; k < 4; k++) seeds[i * 4 + k] = Math.random();
+    for (let k = 0; k < 4; k++) seeds[i * 4 + k] = random();
     const y = 1 - (2 * (i + 0.5)) / COUNT, r = Math.sqrt(1 - y * y), a = i * 2.399963;
     dirs.set([Math.cos(a) * r, y, Math.sin(a) * r], i * 3);
   }
@@ -211,7 +222,7 @@ export function createStar(canvas) {
   dustGeo.setAttribute("aDir", new BufferAttribute(dirs, 3));
   dustGeo.setAttribute("aSeed", new BufferAttribute(seeds, 4));
   const dustU = {
-    uTime: A.u.uTime, uRim: A.u.uRim, uHot: A.u.uHot, uDpr: { value: 1 },
+    uTime: A.u.uTime, uRim: A.u.uRim, uHot: A.u.uHot, uDpr: { value: 1 }, uDist: { value: distance },
     uBelt: { value: 1 }, uShell: { value: 0 }, uTail: { value: 0 }, uSize: { value: 1 }, uRadius: { value: 1 },
     uTailVec: { value: new Vector2(-6, -3) },
   };
@@ -238,7 +249,7 @@ export function createStar(canvas) {
     renderer.setPixelRatio(ratio);
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    camera.fov = (2 * Math.atan(h / 2 / CAMERA_DISTANCE) * 180) / Math.PI;
+    camera.fov = (2 * Math.atan(h / 2 / distance) * 180) / Math.PI;
     camera.updateProjectionMatrix();
     dustU.uDpr.value = ratio;
   }
@@ -255,6 +266,18 @@ export function createStar(canvas) {
       const wv = waves[nextWave++ % waves.length];
       wv.u.uAge.value = 0;
       wv.p.visible = true;
+    },
+    /* Tanıtım filmi için: her şey verilen andan hesaplanır, önceki kareye bağlı değildir.
+       waves: parlama dalgalarının yaşları (0 ile 1 arası). */
+    renderAt(s, at, flareNow = 0, ages = []) {
+      time = at;
+      flare = flareNow;
+      waves.forEach((wv, i) => {
+        wv.p.visible = ages[i] !== undefined;
+        if (wv.p.visible) wv.u.uAge.value = ages[i];
+      });
+      this.render({ px: 0, py: 0, mx: -1e5, my: -1e5, pointer: false, ...s }, 0);
+      renderer.getContext().finish();
     },
     render(s, dt) {
       time += dt;
