@@ -23,3 +23,4 @@ promo/.remotion/
 
 # Vercel
 .vercel/
+.env.local
