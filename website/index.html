@@ -1,171 +1,402 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-space="work">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Mira, a browser for the Mac</title>
-  <meta name="description" content="Mira is a free, open-source browser for the Mac. Tabs live in a sidebar, sorted into spaces; the page gets the rest of the screen; the AI runs on your Mac.">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#F7F8FA">
+  <title>Mira — A calmer browser for Mac</title>
+  <meta name="description" content="Mira is a free, open-source browser for Mac. Vertical tabs, separate spaces, Split View, Liquid Glass command bar, and on-device AI built natively in Swift and WebKit.">
+  <meta property="og:title" content="Mira — A calmer browser for Mac">
+  <meta property="og:description" content="Vertical tabs, separate spaces, Split View, and on-device AI in a native Swift browser.">
+  <meta property="og:image" content="assets/mira-split.jpg">
   <link rel="icon" href="assets/favicon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,500..800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
-<body data-space="personal">
-<canvas id="starfield" class="starfield" aria-hidden="true"></canvas>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
 
-<header class="nav">
-  <a class="brand" href="#top">
-    <img src="assets/icon-dark.png" alt="" width="30" height="30">
-    <span>Mira</span>
-  </a>
-  <nav aria-label="Primary">
-    <a href="#tour">Tour</a>
-    <a href="#more">Everything else</a>
-    <a href="#build">Build it</a>
-    <a href="https://github.com/unitybtw/mira" target="_blank" rel="noopener">GitHub</a>
-  </nav>
-</header>
+  <header class="site-header" id="site-header">
+    <div class="wrap header-bar">
+      <a class="brand" href="#top" aria-label="Mira home">
+        <img src="assets/icon-light.png" alt="" width="28" height="28" fetchpriority="high">
+        <span translate="no">Mira</span>
+      </a>
 
-<main id="top">
-  <section class="hero">
-    <h1 class="hero-title">
-      <span class="ht-side">Tabs on the side.</span>
-      <span class="ht-page">The page up front.</span>
-    </h1>
-    <div class="hero-foot">
-      <p class="lede">Mira is a free, open-source browser for the Mac. The window below isn't a screenshot: it's Mira's interface, rebuilt for this page. Click a tab, switch spaces, drag a tab onto the page.</p>
-      <div class="actions">
-        <a class="button" href="https://github.com/unitybtw/mira" target="_blank" rel="noopener">Get Mira on GitHub</a>
-        <button type="button" class="button quiet" data-palette>Open the command bar <kbd>⌘K</kbd></button>
-      </div>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="#story">Overview</a>
+        <a href="#build">Build</a>
+        <a href="https://github.com/unitybtw/mira" target="_blank" rel="noopener">GitHub</a>
+      </nav>
     </div>
-  </section>
+  </header>
 
-  <section id="tour" class="tour">
-    <div class="tour-stage" id="stage">
-      <div class="stage-frame" id="stage-frame">
-        <div class="mira booting" id="mira" role="application" aria-label="Interactive copy of the Mira browser window">
+  <main id="main">
+    <!-- ACT 1: PORCELAIN 3D PLANET HERO -->
+    <section class="hero" id="top">
+      <canvas id="planet-canvas" class="planet-canvas" aria-hidden="true"></canvas>
 
-          <aside class="m-side">
-            <div class="m-toolbar">
-              <span class="m-lights" aria-hidden="true"><i></i><i></i><i></i></span>
-              <button class="m-ic" data-act="sidebar" title="Hide sidebar"><svg viewBox="0 0 20 20"><rect x="2.5" y="4" width="15" height="12" rx="2.8"/><path d="M7.5 4v12"/></svg></button>
-              <span class="m-flex"></span>
-              <button class="m-ic" data-act="back" title="Back"><svg viewBox="0 0 20 20"><path d="M16 10H4.5M9 5.5 4.5 10 9 14.5"/></svg></button>
-              <button class="m-ic" data-act="forward" title="Forward"><svg viewBox="0 0 20 20"><path d="M4 10h11.5M11 5.5l4.5 4.5-4.5 4.5"/></svg></button>
-              <button class="m-ic" data-act="reload" title="Reload"><svg viewBox="0 0 20 20"><path d="M15.6 10.2a5.6 5.6 0 1 1-1.7-4.1M15.6 3.8v3.6H12"/></svg></button>
-            </div>
-            <button class="m-address" data-act="palette" title="Search or enter address">
-              <svg viewBox="0 0 20 20"><rect x="5.2" y="9" width="9.6" height="7.4" rx="1.8"/><path d="M7.3 9V7.1a2.7 2.7 0 0 1 5.4 0V9"/></svg>
-              <span id="m-host"></span>
-            </button>
-            <div class="m-favs" id="m-favs"></div>
-            <div class="m-list-view"><div class="m-list" id="m-list"></div></div>
-            <div class="m-bottom">
-              <button class="m-ic" data-act="library" title="Library"><svg viewBox="0 0 20 20"><path d="M4 4.5v11M7 4.5v11M10 4.5v11M12.6 5.3l3.4 9.8M3 15.5h14"/></svg></button>
-              <div class="m-spaces" id="m-spaces"></div>
-              <button class="m-ic" data-act="ai" title="Mira AI"><span class="m-orb"></span></button>
-              <button class="m-ic" data-act="palette" title="New tab"><svg viewBox="0 0 20 20"><path d="M10 4.5v11M4.5 10h11"/></svg></button>
-            </div>
-          </aside>
+      <div class="wrap hero-inner">
+        <h1 class="hero-title">
+          <span translate="no">Mira</span> is a calmer browser for&nbsp;<span translate="no">Mac</span>.
+        </h1>
 
-          <div class="m-main">
-            <div class="m-cards" id="m-cards"></div>
-            <aside class="m-ai" id="m-ai" aria-label="Mira AI">
-              <header>
-                <span class="ai-orb"></span><b>Mira AI</b>
-                <button class="m-ic" data-act="ai" title="Close"><svg viewBox="0 0 20 20"><path d="M6 6l8 8M14 6l-8 8"/></svg></button>
-              </header>
-              <div class="ai-thread" id="ai-thread"></div>
-              <div class="ai-chips" id="ai-chips"></div>
-              <div class="ai-field"><span>Ask about this page</span><i>↑</i></div>
-            </aside>
-            <div class="m-drop" id="m-drop"><div class="m-drop-zone" id="m-drop-zone"><span>Open side by side</span></div></div>
-          </div>
+        <p class="hero-lead">
+          Vertical tabs, separate spaces, and on-device AI in a native <span translate="no">Swift</span> app. Free, open source, and built for <span translate="no">macOS</span>&nbsp;15.4 and later.
+        </p>
 
-          <div class="m-palette" id="m-palette" hidden>
-            <label class="m-pal-field">
-              <svg viewBox="0 0 20 20"><circle cx="8.6" cy="8.6" r="5.4"/><path d="m12.8 12.8 4 4"/></svg>
-              <input id="m-pal-input" type="text" autocomplete="off" spellcheck="false" placeholder="Search, enter an address or type a command…" aria-label="Command bar">
-            </label>
-            <div class="m-pal-list" id="m-pal-list" role="listbox"></div>
-          </div>
-
-          <div class="m-toast" id="m-toast" role="status"></div>
-          <div class="m-cursor" id="m-cursor" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5.5 3.5v15.6l4-3.9 2.7 6.1 2.6-1.1-2.6-6h5.6z"/></svg></div>
+        <div class="hero-actions">
+          <a class="btn-ink" href="#build">Build for Mac</a>
+          <a class="btn-frosted" href="https://github.com/unitybtw/mira" target="_blank" rel="noopener">View on GitHub</a>
         </div>
       </div>
+
+      <a class="scroll-cue" href="#story" aria-label="Scroll to overview">
+        <span class="scroll-cue-line" aria-hidden="true"></span>
+      </a>
+    </section>
+
+    <!-- ACT 2: SCROLL STORY + 1:1 AUTHENTIC MIRA MACOS WINDOW -->
+    <section class="story" id="story" aria-label="Mira browser walkthrough">
+      <div class="wrap story-grid">
+        <!-- Left Column: Calm editorial beats -->
+        <div class="story-beats">
+          <article class="beat is-active" data-beat="spaces" tabindex="0">
+            <h2>Keep work out of your evening.</h2>
+            <p>
+              Tabs sit in a vertical sidebar grouped into Spaces, folders, and Today tabs. Each space carries its own tinted gradient, pinned favorites, and optional isolated cookies.
+            </p>
+            <div class="beat-controls" role="group" aria-label="Try Spaces">
+              <button type="button" class="chip is-selected" data-pick-space="work">Work</button>
+              <button type="button" class="chip" data-pick-space="personal">Personal</button>
+              <button type="button" class="chip" data-pick-space="reading">Reading</button>
+            </div>
+          </article>
+
+          <article class="beat" data-beat="split" tabindex="0">
+            <h2>Two pages, side by side.</h2>
+            <p>
+              Open any second tab beside your current page. Hover the top pill on either card to swap sides or expand to full width, and drag the center gap — or double-click it to even out.
+            </p>
+          </article>
+
+          <article class="beat" data-beat="command" tabindex="0">
+            <h2>One floating bar for everything.</h2>
+            <p>
+              Press <kbd translate="no">⌘T</kbd> or click the address pill to float <span translate="no">Mira</span>’s Liquid Glass bar over the page. Switch tabs, solve math like <code translate="no">12*(3+4)</code>, convert units, or run commands without leaving the keyboard.
+            </p>
+          </article>
+
+          <article class="beat" data-beat="ai" tabindex="0">
+            <h2>Answers that stay on your Mac.</h2>
+            <p>
+              Open <span translate="no">Mira</span>&nbsp;AI with <kbd translate="no">⌘E</kbd> in Chat or Agent mode, powered locally by Apple Intelligence, Ollama, or LM&nbsp;Studio. Every feature script runs in an isolated <code translate="no">WKContentWorld</code> and nothing leaves your machine.
+            </p>
+            <div class="beat-controls">
+              <button type="button" class="chip" id="toggle-real-capture" aria-pressed="false">Compare with real macOS screenshot</button>
+            </div>
+          </article>
+        </div>
+
+        <!-- Right Column: Sticky 1:1 Replica of Mira (SidebarView + WebCard + CommandPalette + AIPanel) -->
+        <div class="story-stage">
+          <div class="mira-shell" id="mira-shell">
+            <div
+              class="mira-window"
+              id="mira-window"
+              data-theme="lavender"
+              data-sidebar="open"
+              data-library="false"
+              data-split="false"
+              data-ai="false"
+              data-palette="false"
+            >
+              <!-- Authentic ThemeBackground grain layer -->
+              <div class="mira-grain" aria-hidden="true"></div>
+
+              <!-- SIDEBAR (exact SidebarView.swift geometry: 248px width, TopBar, AddressPill, FavoritesGrid, SpaceTabsView, SpaceSwitcher) -->
+              <aside class="m-sidebar" id="m-sidebar" aria-label="Mira sidebar">
+                <!-- TopBar aligned with macOS traffic lights -->
+                <div class="m-topbar">
+                  <div class="m-traffic" aria-hidden="true">
+                    <span class="tl-close"></span>
+                    <span class="tl-min"></span>
+                    <span class="tl-max"></span>
+                  </div>
+
+                  <button type="button" class="m-icon-btn" id="btn-sidebar" aria-label="Hide sidebar (⌘S)" title="Sidebar (⌘S)">
+                    <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M5.6 3v10"/></svg>
+                  </button>
+
+                  <span class="m-flex"></span>
+
+                  <div class="m-nav-group">
+                    <button type="button" class="m-icon-btn" id="btn-back" aria-label="Back" disabled>
+                      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.5 8H3.8M7.5 4.2 3.8 8l3.7 3.8"/></svg>
+                    </button>
+                    <button type="button" class="m-icon-btn" id="btn-fwd" aria-label="Forward" disabled>
+                      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h8.7M8.5 4.2 12.2 8l-3.7 3.8"/></svg>
+                    </button>
+                    <button type="button" class="m-icon-btn" id="btn-reload" aria-label="Reload page">
+                      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.6 8.2a4.6 4.6 0 1 1-1.4-3.4M12.6 2.8v2.8H9.8"/></svg>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- AddressPill (34px height, 9px radius, hover actions: copy link, reader, bookmark) -->
+                <div class="m-address-wrap">
+                  <div class="m-address" id="m-address">
+                    <button type="button" class="m-site-btn" id="btn-site-info" aria-label="Site security info" title="Site info — HTTPS verified">
+                      <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="7" width="8" height="6" rx="1.4"/><path d="M5.8 7V5.4a2.2 2.2 0 0 1 4.4 0V7"/></svg>
+                    </button>
+                    <button type="button" class="m-address-text" id="btn-open-palette" aria-label="Open address bar and command palette">
+                      <span id="m-host">github.com</span>
+                    </button>
+                    <div class="m-address-actions">
+                      <button type="button" class="m-pill-act" id="act-copy-link" aria-label="Copy link" title="Copy link (⇧⌘C)">
+                        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 9.5 9.5 6.5M5.2 7.4 4 8.6a2.3 2.3 0 0 0 3.3 3.3l1.2-1.2M10.8 8.6 12 7.4a2.3 2.3 0 0 0-3.3-3.3L7.5 5.3"/></svg>
+                      </button>
+                      <button type="button" class="m-pill-act" id="act-reader" aria-label="Toggle Reader Mode" title="Reader mode (⇧⌘R)">
+                        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 4.2h9M3.5 7.2h9M3.5 10.2h6M3.5 13h4.5"/></svg>
+                      </button>
+                      <button type="button" class="m-pill-act" id="act-bookmark" aria-label="Bookmark page" title="Bookmark (⌥⌘D)">
+                        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.8h7a.8.8 0 0 1 .8.8v9.8L8 10.7l-4.3 2.7V3.6a.8.8 0 0 1 .8-.8Z"/></svg>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Main Sidebar Body: Tabs OR LibraryView -->
+                <div class="m-sidebar-body">
+                  <!-- Normal Tabs View -->
+                  <div class="m-tabs-view" id="m-tabs-view">
+                    <!-- FavoritesGrid (4 columns, 48px tiles, 12px radius) -->
+                    <div class="m-fav-grid" id="m-fav-grid" aria-label="Favorites">
+                      <button type="button" class="m-fav-tile" data-tab="github" aria-label="GitHub — unitybtw/mira" title="GitHub">
+                        <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" stroke="none" d="M8 1.5a6.5 6.5 0 0 0-2.05 12.67c.32.06.44-.14.44-.31v-1.1c-1.8.39-2.18-.87-2.18-.87-.3-.75-.72-.95-.72-.95-.59-.4.04-.39.04-.39.65.05 1 .67 1 .67.58 1 1.52.71 1.9.54.06-.42.23-.71.41-.87-1.44-.16-2.95-.72-2.95-3.2 0-.71.25-1.29.67-1.74-.07-.16-.29-.82.06-1.72 0 0 .55-.18 1.8.67a6.2 6.2 0 0 1 3.26 0c1.25-.85 1.8-.67 1.8-.67.35.9.13 1.56.06 1.72.42.45.67 1.03.67 1.74 0 2.49-1.52 3.04-2.96 3.2.24.2.44.6.44 1.2v1.78c0 .17.12.37.45.31A6.5 6.5 0 0 0 8 1.5Z"/></svg>
+                      </button>
+                      <button type="button" class="m-fav-tile" data-tab="apple" aria-label="Apple Developer Documentation" title="Apple Developer">
+                        <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" stroke="none" d="M11.1 8.4c0-1.5 1.2-2.2 1.3-2.3-.7-1-1.8-1.2-2.2-1.2-.9-.1-1.8.5-2.3.5-.5 0-1.2-.5-1.9-.5-1 0-1.9.6-2.4 1.5-1 1.8-.3 4.4.7 5.8.5.7 1.1 1.5 1.8 1.4.7 0 1-.5 1.9-.5s1.1.5 1.9.5c.8 0 1.3-.7 1.8-1.4.6-.8.8-1.6.8-1.7 0 0-1.4-.6-1.4-2.1ZM9.6 3.9c.4-.5.7-1.2.6-1.9-.6 0-1.3.4-1.7.9-.4.4-.7 1.1-.6 1.8.7.1 1.3-.3 1.7-.8Z"/></svg>
+                      </button>
+                      <button type="button" class="m-fav-tile" data-tab="swift" aria-label="Swift.org" title="Swift.org">
+                        <span class="fav-badge swift-bg" aria-hidden="true">
+                          <svg viewBox="0 0 16 16"><path fill="currentColor" stroke="none" d="M12.9 10.6c.4-1.3.1-3-.9-4.5-.8-1.2-1.9-2.2-3.2-2.9.9 1.3 1.2 2.9.7 4.2-1.4-.9-3-2.1-4.3-3.6.7 1.7 1.7 3.1 2.9 4.1-1.3-.5-2.6-1.2-3.8-2.2.8 1.5 2 2.8 3.5 3.6-1.6.4-3.3.2-4.8-.6 1.5 2 4.3 3 7.1 2.4.9-.2 1.8-.5 2.5-1 .6.3 1 .7 1.2 1.3.2-.6.1-1.3-.9-.8Z"/></svg>
+                        </span>
+                      </button>
+                      <button type="button" class="m-fav-tile" data-tab="webkit" aria-label="WebKit Security" title="WebKit">
+                        <span class="fav-badge webkit-bg" aria-hidden="true">
+                          <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5"/><path d="M5.5 10.5 7 7l3.5-1.5L9 9Z" fill="currentColor" stroke="none"/></svg>
+                        </span>
+                      </button>
+                    </div>
+
+                    <!-- SpaceTabsView: SpaceHeader + Folder + Pinned + TodayDivider + NewTab + Today tabs -->
+                    <div class="m-space-scroll" id="m-space-scroll"></div>
+                  </div>
+
+                  <!-- LibraryView (toggled from bottom-left Library button!) -->
+                  <div class="m-library-view" id="m-library-view" aria-hidden="true">
+                    <div class="m-lib-head">
+                      <span>Library</span>
+                      <button type="button" class="m-lib-done" id="btn-lib-close">Done</button>
+                    </div>
+                    <div class="m-lib-list" id="m-lib-list"></div>
+                  </div>
+                </div>
+
+                <!-- SpaceSwitcher Footer (40px height: Library | Spaces | Mira AI | + New Tab) -->
+                <div class="m-switcher">
+                  <button type="button" class="m-icon-btn" id="btn-library" aria-label="Library (⇧⌘L)" title="Library (⇧⌘L)">
+                    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 3.5v9M6 3.5v9M8.8 3.5v9M11.2 4l2.1 8.5"/></svg>
+                  </button>
+
+                  <div class="m-space-icons" role="group" aria-label="Spaces">
+                    <button type="button" class="m-space-ic is-active" data-pick-space="work" aria-label="Work space" title="Work">
+                      <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.2" y="5" width="11.6" height="8" rx="1.8"/><path d="M5.6 5V3.7A1.2 1.2 0 0 1 6.8 2.5h2.4a1.2 1.2 0 0 1 1.2 1.2V5"/></svg>
+                    </button>
+                    <button type="button" class="m-space-ic" data-pick-space="personal" aria-label="Personal space" title="Personal">
+                      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7.6 8 3l5.5 4.6M4.2 6.8v5.7h7.6V6.8"/></svg>
+                    </button>
+                    <button type="button" class="m-space-ic" data-pick-space="reading" aria-label="Reading space" title="Reading">
+                      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.8 4a2.6 2.6 0 0 1 2.6-.2L8 5l2.6-1.2A2.6 2.6 0 0 1 13.2 4v8.2a2.6 2.6 0 0 0-2.6-.2L8 13.2 5.4 12a2.6 2.6 0 0 0-2.6.2V4Z"/></svg>
+                    </button>
+                  </div>
+
+                  <div class="m-switcher-right">
+                    <button type="button" class="m-icon-btn" id="btn-ai" aria-label="Mira AI (⌘E)" title="Mira AI (⌘E)">
+                      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 9.3 6.7 13.8 8 9.3 9.3 8 13.8 6.7 9.3 2.2 8 6.7 6.7Z"/></svg>
+                    </button>
+                    <button type="button" class="m-icon-btn" id="btn-new-tab-foot" aria-label="New tab (⌘T)" title="New tab (⌘T)">
+                      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>
+                    </button>
+                  </div>
+                </div>
+              </aside>
+
+              <!-- Floating Re-open Sidebar Button (when sidebar collapsed with ⌘S) -->
+              <button type="button" class="m-reopen-sidebar" id="btn-reopen-sidebar" aria-label="Show sidebar (⌘S)" title="Show sidebar (⌘S)">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M5.6 3v10"/></svg>
+              </button>
+
+              <!-- MAIN CONTENT AREA: WebCard (single or Split View with real SplitPaneBar capsules) + AIPanel -->
+              <div class="m-stage-body">
+                <div class="m-webcard-wrap" id="m-webcard-wrap">
+                  <!-- Pane 1 -->
+                  <div class="m-pane primary is-focused" id="pane-primary" data-pane="primary">
+                    <div class="split-bar" aria-label="Left split pane controls">
+                      <span class="split-capsule" aria-hidden="true"></span>
+                      <div class="split-actions">
+                        <button type="button" class="split-act" data-split-act="swap" aria-label="Swap sides" title="Swap sides">
+                          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5.5h10M10.5 3l2.5 2.5L10.5 8M13 10.5H3M5.5 8 3 10.5 5.5 13"/></svg>
+                        </button>
+                        <button type="button" class="split-act" data-split-act="expand-primary" aria-label="Expand left page" title="Make full width">
+                          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 3H3v3.5M3 3l4 4M9.5 13H13V9.5M13 13l-4-4"/></svg>
+                        </button>
+                        <button type="button" class="split-act" data-split-act="close-primary" aria-label="Close split pane" title="Close split">
+                          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5 11.5 11.5M11.5 4.5l-7 7"/></svg>
+                        </button>
+                      </div>
+                    </div>
+                    <div class="m-pane-content" id="pane-primary-body"></div>
+                  </div>
+
+                  <!-- Draggable 8px Split Gutter (double-click to even out 50/50!) -->
+                  <div class="m-gutter" id="m-gutter" role="separator" aria-orientation="vertical" aria-label="Resize split view, double-click to even out" tabindex="0"></div>
+
+                  <!-- Pane 2 -->
+                  <div class="m-pane secondary" id="pane-secondary" data-pane="secondary" aria-hidden="true">
+                    <div class="split-bar" aria-label="Right split pane controls">
+                      <span class="split-capsule" aria-hidden="true"></span>
+                      <div class="split-actions">
+                        <button type="button" class="split-act" data-split-act="swap" aria-label="Swap sides" title="Swap sides">
+                          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5.5h10M10.5 3l2.5 2.5L10.5 8M13 10.5H3M5.5 8 3 10.5 5.5 13"/></svg>
+                        </button>
+                        <button type="button" class="split-act" data-split-act="expand-secondary" aria-label="Expand right page" title="Make full width">
+                          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 3H3v3.5M3 3l4 4M9.5 13H13V9.5M13 13l-4-4"/></svg>
+                        </button>
+                        <button type="button" class="split-act" data-split-act="close-secondary" aria-label="Close split pane" title="Close split">
+                          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5 11.5 11.5M11.5 4.5l-7 7"/></svg>
+                        </button>
+                      </div>
+                    </div>
+                    <div class="m-pane-content" id="pane-secondary-body"></div>
+                  </div>
+                </div>
+
+                <!-- EXACT MIRA AI PANEL (AIPanel.swift: AIOrb Rose/Peach/Violet + Chat/Agent Segmented Switch + Conversation + Composer) -->
+                <aside class="m-ai-panel" id="m-ai-panel" aria-label="Mira AI panel" aria-hidden="true">
+                  <div class="ai-header">
+                    <span class="ai-orb" aria-hidden="true"></span>
+                    <span class="ai-title" translate="no">Mira AI</span>
+                    <span class="ai-model-tag">Apple Intelligence</span>
+                    <span class="m-flex"></span>
+                    <button type="button" class="ai-head-btn" id="btn-ai-clear" aria-label="New chat" title="New chat">
+                      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11.8 2.6 13.4 4.2 6.2 11.4 3.5 12.2l.8-2.7Z"/></svg>
+                    </button>
+                    <button type="button" class="ai-head-btn" id="btn-ai-close" aria-label="Close Mira AI (⌘E)" title="Close (⌘E)">
+                      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5 11.5 11.5M11.5 4.5l-7 7"/></svg>
+                    </button>
+                  </div>
+
+                  <!-- Chat | Agent Mode Switch (exact AIPanel.swift ModeSwitch) -->
+                  <div class="ai-modes" role="tablist" aria-label="Mira AI mode">
+                    <span class="ai-mode-thumb" aria-hidden="true"></span>
+                    <button type="button" role="tab" aria-selected="true" data-ai-mode="chat">Chat</button>
+                    <button type="button" role="tab" aria-selected="false" data-ai-mode="agent">Agent</button>
+                  </div>
+
+                  <div class="ai-feed" id="ai-feed" aria-live="polite"></div>
+
+                  <form class="ai-composer" id="ai-form">
+                    <input type="text" id="ai-input" name="aiPrompt" autocomplete="off" placeholder="Ask about this page…" aria-label="Ask Mira AI">
+                    <button type="submit" class="ai-send" aria-label="Send message">
+                      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12.5V3.8M4.5 7.2 8 3.8l3.5 3.4"/></svg>
+                    </button>
+                  </form>
+                </aside>
+              </div>
+
+              <!-- EXACT LIQUID GLASS ⌘T COMMAND PALETTE (pill when empty, expands smoothly on input or ↓ — matching mira-split.jpg!) -->
+              <div class="m-palette-backdrop" id="m-palette-backdrop" aria-hidden="true">
+                <div class="m-palette" id="m-palette" data-expanded="false" role="dialog" aria-label="Mira Command Palette">
+                  <div class="m-pal-bar">
+                    <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.5 10.5 14 14"/></svg>
+                    <input type="text" id="m-pal-input" name="palette" autocomplete="off" spellcheck="false" placeholder="Search, enter an address or type a command…" aria-label="Search or enter address">
+                    <button type="button" class="m-pal-hint" id="m-pal-expand-btn" aria-label="Show tabs and commands">↓ tabs</button>
+                  </div>
+                  <div class="m-pal-results" id="m-pal-results" role="listbox" aria-label="Command palette results"></div>
+                </div>
+              </div>
+
+              <!-- Subtle Mira Toast (exact store.showToast) -->
+              <div class="m-toast" id="m-toast" role="status" aria-live="polite"></div>
+            </div>
+
+            <!-- Real macOS screenshot comparison layer -->
+            <figure class="real-capture" id="real-capture" aria-hidden="true">
+              <img src="assets/mira-split.jpg" alt="Actual macOS screenshot of Mira Browser running Split View and the Liquid Glass ⌘T command bar" width="1600" height="1140" loading="lazy">
+            </figure>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ACT 3: QUIET HAIRLINE LEDGER -->
+    <section class="ledger" aria-label="Technical overview">
+      <div class="wrap ledger-grid">
+        <div class="ledger-item">
+          <span class="ledger-num">19,000</span>
+          <span class="ledger-desc">Lines of native <span translate="no">Swift</span> and <span translate="no">SwiftUI</span></span>
+        </div>
+        <div class="ledger-item">
+          <span class="ledger-num">210+</span>
+          <span class="ledger-desc">Built-in ad and tracker rules</span>
+        </div>
+        <div class="ledger-item">
+          <span class="ledger-num">0&nbsp;B</span>
+          <span class="ledger-desc">Cloud telemetry or AI uploads</span>
+        </div>
+        <div class="ledger-item">
+          <span class="ledger-num">15.4+</span>
+          <span class="ledger-desc"><span translate="no">macOS</span> target, Liquid Glass ready</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ACT 4: BUILD FROM SOURCE -->
+    <section class="build" id="build">
+      <div class="wrap build-inner">
+        <img class="build-icon" src="assets/icon-light.png" alt="Mira app icon" width="72" height="72" loading="lazy">
+        <h2>Build <span translate="no">Mira</span> on your Mac.</h2>
+        <p class="build-lead">
+          No full <span translate="no">Xcode</span> download needed — only <span translate="no">macOS</span>&nbsp;15.4 or later and Command Line Tools.
+        </p>
+
+        <div class="cmd-shell">
+          <code id="build-cmd" translate="no">git clone https://github.com/unitybtw/mira.git &amp;&amp; cd mira &amp;&amp; scripts/build-app.sh release --run</code>
+          <button type="button" class="copy-btn" id="copy-cmd">Copy command</button>
+        </div>
+        <span class="sr-only" id="copy-status" aria-live="polite"></span>
+
+        <div class="build-links">
+          <a href="https://github.com/unitybtw/mira" target="_blank" rel="noopener">Source on GitHub</a>
+          <a href="https://github.com/unitybtw/mira/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">Contributing</a>
+          <a href="https://github.com/unitybtw/mira/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-bar">
+      <span><span translate="no">Mira</span> is open source under the MIT License.</span>
+      <button type="button" class="motion-btn" id="motion-btn">Pause motion</button>
     </div>
+  </footer>
 
-    <div class="chapters">
-      <article class="chapter" data-chapter="tabs">
-        <h2>Your tabs live on the side.</h2>
-        <p>A readable list instead of a row of shrinking slivers. Favorites sit on top as tiles, folders hold the rest, and titles never get cut to three letters.</p>
-      </article>
-      <article class="chapter" data-chapter="spaces">
-        <h2>A space for every part of the day.</h2>
-        <p>Work, home, the late-night reading pile. Each space keeps its own tabs and its own color, and this page takes on that color too. Switch with the icons at the bottom of the sidebar.</p>
-      </article>
-      <article class="chapter" data-chapter="split">
-        <h2>Two pages, one window.</h2>
-        <p>Drag a tab onto the page and let go over the right half. Mira opens it beside the page you're on, so you can read one and write in the other.</p>
-      </article>
-      <article class="chapter" data-chapter="palette">
-        <h2>One field for everything.</h2>
-        <p>Addresses, searches and open tabs all go through the command bar. It also does math, converts units and tells you the time in Tokyo. Try <button type="button" class="try" data-try="5 km to mi">5 km to mi</button> or <button type="button" class="try" data-try="time in tokyo">time in tokyo</button>.</p>
-      </article>
-      <article class="chapter" data-chapter="ai">
-        <h2>An assistant that stays on your Mac.</h2>
-        <p>Mira AI reads the page you're on and answers with Apple Intelligence, Ollama or LM Studio, all running locally. Nothing you ask is sent anywhere.</p>
-      </article>
-    </div>
-  </section>
-
-  <section id="more" class="more">
-    <h2>Everything else, briefly.</h2>
-    <div class="more-cols">
-      <dl>
-        <dt>Peek</dt><dd>Shift-click a link and it opens over the page instead of in a new tab.</dd>
-        <dt>Link routing</dt><dd>Links to a site can always land in the space you choose, whichever app you clicked them in.</dd>
-        <dt>Tidy tabs</dt><dd>One shortcut groups today's tabs by topic. One more puts them back.</dd>
-        <dt>Sleeping tabs</dt><dd>Tabs you haven't looked at in a while give their memory back.</dd>
-      </dl>
-      <dl>
-        <dt>Reader and Read Aloud</dt><dd>Articles without the clutter, in your font, read in your Mac's voice.</dd>
-        <dt>Translation</dt><dd>Whole pages translated by Apple's on-device engine.</dd>
-        <dt>Boosts</dt><dd>Recolor a site, change its font, or zap the box you never wanted to see.</dd>
-        <dt>Web panels</dt><dd>Keep a chat or a music player docked along the right edge.</dd>
-      </dl>
-      <dl>
-        <dt>Passwords</dt><dd>An encrypted vault that unlocks with Touch ID and fills sign-in forms.</dd>
-        <dt>Blocking</dt><dd>Ads and trackers are blocked from the start; turn it off per site.</dd>
-        <dt>Private windows</dt><dd>Nothing is written to history, sessions or the icon cache.</dd>
-        <dt>Extensions</dt><dd>Safari web extensions load straight from a folder.</dd>
-      </dl>
-    </div>
-  </section>
-
-  <section class="promise">
-    <p>Your pages, your passwords and the questions you ask stay on this Mac.</p>
-  </section>
-
-  <section id="build" class="build">
-    <img class="build-icon" src="assets/icon-dark.png" alt="" width="112" height="112">
-    <h2>Build it in a minute.</h2>
-    <p>Mira is MIT-licensed. You need macOS 15.4 or later and the Xcode command line tools, nothing else.</p>
-    <div class="cmd">
-      <code id="build-cmd">git clone https://github.com/unitybtw/mira.git &amp;&amp; cd mira &amp;&amp; scripts/build-app.sh release --run</code>
-      <button type="button" id="copy-cmd">Copy</button>
-    </div>
-  </section>
-</main>
-
-<footer class="footer">
-  <span>Mira is open source under the MIT License.</span>
-  <a href="https://github.com/unitybtw/mira" target="_blank" rel="noopener">github.com/unitybtw/mira</a>
-</footer>
-
-<script src="app.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>
