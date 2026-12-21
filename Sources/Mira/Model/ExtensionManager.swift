@@ -102,8 +102,11 @@ final class ExtensionManager: NSObject, ObservableObject {
         let destination = folder.appendingPathComponent(id, isDirectory: true)
         do {
             let root = try prepareRoot(from: source)
+            defer {
+                if let tempDir = root.tempDir { try? fileManager.removeItem(at: tempDir) }
+            }
+            guard !containsSymlink(in: root.url) else { throw ExtensionError.unsafeArchive }
             try fileManager.copyItem(at: root.url, to: destination)
-            if root.isTemporary { try? fileManager.removeItem(at: root.url.deletingLastPathComponent()) }
 
             let webExtension = try await WKWebExtension(resourceBaseURL: destination)
             guard confirmInstall(webExtension) else {
@@ -125,31 +128,56 @@ final class ExtensionManager: NSObject, ObservableObject {
     }
 
     /// manifest.json'ın bulunduğu klasörü döndürür; .zip ise önce geçici bir klasöre açar.
-    private func prepareRoot(from source: URL) throws -> (url: URL, isTemporary: Bool) {
+    private func prepareRoot(from source: URL) throws -> (url: URL, tempDir: URL?) {
         let fileManager = FileManager.default
         var base = source
-        var isTemporary = false
+        var tempDir: URL?
         if source.pathExtension.lowercased() == "zip" {
             let temp = fileManager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
             try fileManager.createDirectory(at: temp, withIntermediateDirectories: true)
+            tempDir = temp
+            let extracted = temp.appendingPathComponent("x", isDirectory: true)
             let unzip = Process()
             unzip.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-            unzip.arguments = ["-x", "-k", source.path, temp.appendingPathComponent("x").path]
-            try unzip.run()
-            unzip.waitUntilExit()
-            guard unzip.terminationStatus == 0 else { throw ExtensionError.unreadableArchive }
-            base = temp.appendingPathComponent("x", isDirectory: true)
-            isTemporary = true
+            unzip.arguments = ["-x", "-k", source.path, extracted.path]
+            do {
+                try unzip.run()
+                unzip.waitUntilExit()
+            } catch {
+                try? fileManager.removeItem(at: temp)
+                throw error
+            }
+            guard unzip.terminationStatus == 0 else {
+                try? fileManager.removeItem(at: temp)
+                throw ExtensionError.unreadableArchive
+            }
+            base = extracted
         }
         if fileManager.fileExists(atPath: base.appendingPathComponent("manifest.json").path) {
-            return (base, isTemporary)
+            return (base, tempDir)
         }
         // Arşivlerde eklenti çoğu zaman tek bir alt klasörün içinde olur.
         let children = (try? fileManager.contentsOfDirectory(at: base, includingPropertiesForKeys: nil)) ?? []
         if let inner = children.first(where: { fileManager.fileExists(atPath: $0.appendingPathComponent("manifest.json").path) }) {
-            return (inner, isTemporary)
+            return (inner, tempDir)
         }
+        if let tempDir { try? fileManager.removeItem(at: tempDir) }
         throw ExtensionError.missingManifest
+    }
+
+    /// Eklenti klasörü veya arşivinde dışarıya işaret edebilecek sembolik bağlantı olup olmadığını denetler.
+    private func containsSymlink(in directory: URL) -> Bool {
+        guard let enumerator = FileManager.default.enumerator(
+            at: directory,
+            includingPropertiesForKeys: [.isSymbolicLinkKey],
+            options: []
+        ) else { return true }
+        for case let url as URL in enumerator {
+            if (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true {
+                return true
+            }
+        }
+        return false
     }
 
     private func confirmInstall(_ webExtension: WKWebExtension) -> Bool {
@@ -211,12 +239,13 @@ final class ExtensionManager: NSObject, ObservableObject {
     }
 
     private enum ExtensionError: LocalizedError {
-        case missingManifest, unreadableArchive
+        case missingManifest, unreadableArchive, unsafeArchive
 
         var errorDescription: String? {
             switch self {
             case .missingManifest: "No manifest.json found at the chosen location."
             case .unreadableArchive: "Couldn't open the archive."
+            case .unsafeArchive: "This extension contains symbolic links and can't be loaded."
             }
         }
     }
