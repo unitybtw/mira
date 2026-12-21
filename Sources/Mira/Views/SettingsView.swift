@@ -1,12 +1,14 @@
 import SwiftUI
 import WebKit
 
-/// ⌘, ile açılan Ayarlar: macOS Sistem Ayarları düzeni. Solda aranabilir bölümler,
-/// sağda bölüm başlığı ve gruplanmış ayarlar.
+/// ⌘, ile açılan Ayarlar: macOS 26 Liquid Glass yüzen kenar çubuğu, seçili bölüme göre yumuşakça
+/// renk değiştiren arka plan ışığı ve yay fizikli yönlü geçişlerle native SwiftUI deneyimi.
 struct SettingsView: View {
     enum Pane: String, CaseIterable, Identifiable {
         case general, appearance, translation, ai, privacy, passwords, blocker, sites, extensions, about
         var id: String { rawValue }
+
+        var order: Int { Self.allCases.firstIndex(of: self) ?? 0 }
 
         var title: String {
             switch self {
@@ -71,20 +73,24 @@ struct SettingsView: View {
 
         var color: Color {
             switch self {
-            case .general: Color(white: 0.55)
+            case .general: Color(red: 0.45, green: 0.52, blue: 0.65)
             case .appearance: .indigo
             case .translation: .blue
-            case .ai: .pink
+            case .ai: Theme.miraRose
             case .privacy: .cyan
             case .passwords: Color(red: 0.36, green: 0.42, blue: 0.97)
             case .blocker: .green
             case .sites: .orange
             case .extensions: .purple
-            case .about: Color(white: 0.45)
+            case .about: Color(red: 0.42, green: 0.47, blue: 0.56)
             }
         }
 
-        static let groups: [[Pane]] = [[.general, .appearance, .translation, .ai], [.privacy, .passwords, .blocker, .sites], [.extensions, .about]]
+        static let groups: [[Pane]] = [
+            [.general, .appearance, .translation, .ai],
+            [.privacy, .passwords, .blocker, .sites],
+            [.extensions, .about],
+        ]
     }
 
     @AppStorage("mira.settings.pane") private var paneID = Pane.general.rawValue
@@ -93,71 +99,103 @@ struct SettingsView: View {
         nonmutating set { paneID = newValue.rawValue }
     }
     @ViewState private var query = ""
+    @ViewState private var direction: CGFloat = 1
+    @ViewState private var isSearchFocused = false
+    @Environment(\.colorScheme) private var colorScheme
     @Namespace private var highlight
 
     var body: some View {
-        HStack(spacing: 0) {
-            sidebar
-            Divider().ignoresSafeArea()
-            detail
+        ZStack {
+            // Pencere arka planı: aktif bölümün rengini taşıyan çok hafif cam atmosferi.
+            SettingsBackdrop(accent: pane.color, isDark: colorScheme == .dark)
+
+            HStack(spacing: 0) {
+                sidebar
+                    .padding(.leading, 10)
+                    .padding(.vertical, 10)
+
+                detail
+            }
         }
         .ignoresSafeArea()
-        .frame(width: 800)
-        .frame(minHeight: 600, maxHeight: .infinity)
+        .frame(width: 840)
+        .frame(minHeight: 620, maxHeight: .infinity)
         .background(SettingsWindowConfigurator(title: pane.title))
     }
 
-    // MARK: Kenar çubuğu
+    // MARK: Liquid Glass Kenar Çubuğu
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
+            // Arama hapı
+            HStack(spacing: 7) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(.secondary)
-                TextField("Search", text: $query)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 13))
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(isSearchFocused ? pane.color : .secondary)
+                TextField("Search settings…", text: $query, onEditingChanged: { editing in
+                    withAnimation(BrowserStore.snappy) { isSearchFocused = editing }
+                })
+                .textFieldStyle(.plain)
+                .font(.system(size: 12.5))
                 if !query.isEmpty {
-                    Button { query = "" } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
+                    Button {
+                        withAnimation(BrowserStore.snappy) { query = "" }
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.tertiary)
                     }
                     .buttonStyle(.plain)
+                    .transition(.scale(scale: 0.7).combined(with: .opacity))
                 }
             }
-            .padding(.horizontal, 9)
-            .frame(height: 28)
-            .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .padding(.horizontal, 12)
-            .padding(.top, 52)
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .background(Capsule().fill(.primary.opacity(isSearchFocused ? 0.09 : 0.055)))
+            .overlay(Capsule().strokeBorder(isSearchFocused ? pane.color.opacity(0.45) : .primary.opacity(0.08), lineWidth: 0.8))
+            .padding(.horizontal, 10)
+            .padding(.top, 42)
             .padding(.bottom, 12)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    ForEach(Array(filteredGroups.enumerated()), id: \.offset) { _, group in
-                        VStack(spacing: 2) {
+                    ForEach(Array(filteredGroups.enumerated()), id: \.offset) { groupIndex, group in
+                        VStack(spacing: 3) {
                             ForEach(group) { item in row(item) }
+                        }
+                        if groupIndex < filteredGroups.count - 1 {
+                            Rectangle()
+                                .fill(.primary.opacity(0.07))
+                                .frame(height: 0.5)
+                                .padding(.horizontal, 10)
                         }
                     }
                     if filteredGroups.isEmpty {
-                        Text("No results")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 20)
+                        VStack(spacing: 6) {
+                            Image(systemName: "magnifyingglass")
+                                .font(.system(size: 16))
+                                .foregroundStyle(.tertiary)
+                            Text("No matching settings")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 28)
+                        .transition(.opacity)
                     }
                 }
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 8)
                 .padding(.bottom, 12)
+                .animation(BrowserStore.spring, value: query)
             }
             .scrollIndicators(.never)
         }
-        .frame(width: 236)
+        .frame(width: 232)
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(SidebarMaterial().ignoresSafeArea())
+        .glassBackground(cornerRadius: 16, tint: pane.color.opacity(Theme.usesGlass ? 0.05 : 0))
         .onChange(of: query) {
             if let first = filteredGroups.first?.first, !filteredGroups.joined().contains(pane) {
-                withAnimation(.snappy(duration: 0.25)) { pane = first }
+                select(first)
             }
         }
     }
@@ -170,31 +208,53 @@ struct SettingsView: View {
             .filter { !$0.isEmpty }
     }
 
+    private func select(_ target: Pane) {
+        guard target != pane else { return }
+        direction = target.order >= pane.order ? 1 : -1
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.84)) {
+            pane = target
+        }
+    }
+
     private func row(_ item: Pane) -> some View {
         let isSelected = item == pane
         return Button {
-            withAnimation(.snappy(duration: 0.28)) { pane = item }
+            select(item)
         } label: {
-            HStack(spacing: 9) {
+            HStack(spacing: 10) {
                 Image(systemName: item.icon)
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(.white)
+                    .symbolEffect(.bounce, value: isSelected)
                     .frame(width: 24, height: 24)
-                    .background(item.color.gradient, in: RoundedRectangle(cornerRadius: 6.5, style: .continuous))
-                    .shadow(color: .black.opacity(0.12), radius: 1, y: 0.5)
+                    .background(item.color.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .shadow(color: item.color.opacity(isSelected ? 0.45 : 0.16), radius: isSelected ? 5 : 1.5, y: 1)
+
                 Text(item.title)
-                    .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? Color.white : Color.primary)
+                    .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected ? Color.primary : Color.primary.opacity(0.82))
                     .lineLimit(1)
+
                 Spacer(minLength: 0)
+
+                if isSelected {
+                    Circle()
+                        .fill(item.color)
+                        .frame(width: 5, height: 5)
+                        .transition(.scale(scale: 0.2).combined(with: .opacity))
+                }
             }
-            .padding(.horizontal, 6)
-            .frame(height: 32)
+            .padding(.horizontal, 8)
+            .frame(height: 34)
             .background {
                 if isSelected {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.accentColor.gradient)
-                        .matchedGeometryEffect(id: "selection", in: highlight)
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(item.color.opacity(colorScheme == .dark ? 0.24 : 0.14))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(item.color.opacity(colorScheme == .dark ? 0.42 : 0.28), lineWidth: 0.8)
+                        )
+                        .matchedGeometryEffect(id: "settings-selection", in: highlight)
                 }
             }
             .contentShape(Rectangle())
@@ -202,58 +262,115 @@ struct SettingsView: View {
         .buttonStyle(SettingsRowStyle(isSelected: isSelected))
     }
 
-    // MARK: Ayrıntı
+    // MARK: Ayrıntı Alanı
 
     private var detail: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 14) {
-                Image(systemName: pane.icon)
-                    .font(.system(size: 21, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
-                    .background(pane.color.gradient, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                    .shadow(color: pane.color.opacity(0.35), radius: 8, y: 3)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(pane.title)
-                        .font(.system(size: 20, weight: .bold))
-                    Text(pane.subtitle)
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-            }
-            .padding(.horizontal, 28)
-            .padding(.top, 40)
-            .padding(.bottom, 4)
-            .id("header-" + pane.rawValue)
-            .transition(.opacity)
-            // "Hakkında" kendi büyük logosunu gösterir.
-            .opacity(pane == .about ? 0 : 1)
-            .frame(height: pane == .about ? 0 : nil)
-            .clipped()
+            if pane != .about {
+                HStack(spacing: 14) {
+                    Image(systemName: pane.icon)
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 46, height: 46)
+                        .background(pane.color.gradient, in: RoundedRectangle(cornerRadius: 12.5, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12.5, style: .continuous)
+                                .strokeBorder(.white.opacity(0.28), lineWidth: 0.7)
+                        )
+                        .shadow(color: pane.color.opacity(0.36), radius: 10, y: 4)
 
-            Group {
-                switch pane {
-                case .general: GeneralSettings()
-                case .appearance: AppearanceSettings()
-                case .translation: TranslationSettings()
-                case .ai: AISettingsPane()
-                case .privacy: PrivacySettings()
-                case .passwords: PasswordSettings()
-                case .blocker: BlockerSettings()
-                case .sites: SiteSettings()
-                case .extensions: ExtensionSettings()
-                case .about: AboutSettings()
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(pane.title)
+                            .font(.system(size: 21, weight: .bold))
+                            .tracking(-0.3)
+                        Text(pane.subtitle)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
                 }
+                .padding(.horizontal, 26)
+                .padding(.top, 34)
+                .padding(.bottom, 10)
+                .id("header-" + pane.rawValue)
+                .transition(.asymmetric(
+                    insertion: .opacity.combined(with: .offset(y: direction * 8)),
+                    removal: .opacity
+                ))
             }
-            .scrollContentBackground(.hidden)
-            .contentMargins(.horizontal, 12, for: .scrollContent)
-            .id(pane)
-            .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 8)), removal: .opacity))
+
+            ZStack(alignment: .top) {
+                paneBody
+                    .scrollContentBackground(.hidden)
+                    .contentMargins(.horizontal, 14, for: .scrollContent)
+                    .id(pane)
+                    .transition(.asymmetric(
+                        insertion: .opacity
+                            .combined(with: .offset(y: direction * 16))
+                            .combined(with: .scale(scale: 0.985)),
+                        removal: .opacity.combined(with: .offset(y: -direction * 10))
+                    ))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .clipped()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Color(nsColor: .windowBackgroundColor))
     }
+
+    @ViewBuilder
+    private var paneBody: some View {
+        switch pane {
+        case .general: GeneralSettings()
+        case .appearance: AppearanceSettings()
+        case .translation: TranslationSettings()
+        case .ai: AISettingsPane()
+        case .privacy: PrivacySettings()
+        case .passwords: PasswordSettings()
+        case .blocker: BlockerSettings()
+        case .sites: SiteSettings()
+        case .extensions: ExtensionSettings()
+        case .about: AboutSettings()
+        }
+    }
+}
+
+// MARK: - Arka Plan & Pencere Yapılandırması
+
+private struct SettingsBackdrop: View {
+    let accent: Color
+    let isDark: Bool
+
+    var body: some View {
+        ZStack {
+            WindowMaterial()
+            RadialGradient(
+                colors: [accent.opacity(isDark ? 0.16 : 0.08), .clear],
+                center: UnitPoint(x: 0.82, y: 0.14),
+                startRadius: 20,
+                endRadius: 520
+            )
+            RadialGradient(
+                colors: [accent.opacity(isDark ? 0.08 : 0.04), .clear],
+                center: UnitPoint(x: 0.12, y: 0.88),
+                startRadius: 10,
+                endRadius: 420
+            )
+        }
+        .animation(.easeInOut(duration: 0.5), value: accent)
+        .ignoresSafeArea()
+    }
+}
+
+private struct WindowMaterial: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .underWindowBackground
+        view.blendingMode = .behindWindow
+        view.state = .followsWindowActiveState
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
 }
 
 private struct SettingsRowStyle: ButtonStyle {
@@ -272,27 +389,14 @@ private struct SettingsRowStyle: ButtonStyle {
         var body: some View {
             label()
                 .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(.primary.opacity(!isSelected && isHovered ? 0.06 : 0))
                 )
-                .scaleEffect(isPressed ? 0.98 : 1)
-                .animation(.spring(response: 0.2, dampingFraction: 0.8), value: isPressed)
+                .scaleEffect(isPressed ? 0.97 : 1)
+                .animation(.spring(response: 0.22, dampingFraction: 0.78), value: isPressed)
                 .onHover { hovering in withAnimation(.easeOut(duration: 0.12)) { isHovered = hovering } }
         }
     }
-}
-
-/// macOS kenar çubuğu malzemesi (Sistem Ayarları'ndaki yarı saydam zemin).
-private struct SidebarMaterial: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = .sidebar
-        view.blendingMode = .behindWindow
-        view.state = .followsWindowActiveState
-        return view
-    }
-
-    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
 }
 
 /// Ayarlar penceresinin başlık çubuğunu saydam yapar; kenar çubuğu en üste kadar uzanır.
@@ -325,7 +429,8 @@ extension View {
     }
 }
 
-/// Bağlantı yönlendirme: her alan için, başka uygulamalardan gelen bağlantıları o alanda açılan siteler.
+// MARK: - Bağlantı Yönlendirme
+
 private struct LinkRoutingSection: View {
     @EnvironmentObject private var store: BrowserStore
     @ViewState private var drafts: [UUID: String] = [:]
@@ -339,9 +444,11 @@ private struct LinkRoutingSection: View {
                         Text(space.name).fontWeight(.medium)
                     }
                     if let sites = space.linkSites, !sites.isEmpty {
-                        FlowSites(sites: sites) { store.removeLinkSite($0, from: space.id) }
+                        FlowSites(sites: sites) { site in
+                            withAnimation(BrowserStore.spring) { store.removeLinkSite(site, from: space.id) }
+                        }
                     }
-                    HStack {
+                    HStack(spacing: 8) {
                         TextField("Add a site, like github.com", text: binding(for: space.id))
                             .textFieldStyle(.roundedBorder)
                             .onSubmit { add(to: space.id) }
@@ -365,12 +472,13 @@ private struct LinkRoutingSection: View {
 
     private func add(to id: UUID) {
         guard let text = drafts[id], Space.normalizedSite(text) != nil else { return }
-        store.addLinkSite(text, to: id)
-        drafts[id] = ""
+        withAnimation(BrowserStore.spring) {
+            store.addLinkSite(text, to: id)
+            drafts[id] = ""
+        }
     }
 }
 
-/// Site etiketleri; her birinin yanında kaldırma düğmesi.
 private struct FlowSites: View {
     let sites: [String]
     let remove: (String) -> Void
@@ -379,8 +487,8 @@ private struct FlowSites: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 ForEach(sites, id: \.self) { site in
-                    HStack(spacing: 4) {
-                        Text(site).font(.system(size: 12))
+                    HStack(spacing: 5) {
+                        Text(site).font(.system(size: 12, weight: .medium))
                         Button { remove(site) } label: {
                             Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
                         }
@@ -388,14 +496,18 @@ private struct FlowSites: View {
                         .foregroundStyle(.secondary)
                         .help("Remove \(site)")
                     }
-                    .padding(.horizontal, 8)
+                    .padding(.horizontal, 9)
                     .padding(.vertical, 4)
-                    .background(Capsule().fill(.quaternary))
+                    .glassCapsule()
+                    .transition(.scale(scale: 0.8).combined(with: .opacity))
                 }
             }
+            .padding(.vertical, 2)
         }
     }
 }
+
+// MARK: - Genel
 
 private struct GeneralSettings: View {
     @ObservedObject private var preferences = Preferences.shared
@@ -409,11 +521,12 @@ private struct GeneralSettings: View {
                     if isDefault {
                         Label("Mira is the default browser", systemImage: "checkmark.circle.fill")
                             .foregroundStyle(.green)
+                            .transition(.scale(scale: 0.9).combined(with: .opacity))
                     } else {
-                        Button("Make Default") {
+                        GlassActionButton(title: "Make Default", prominent: true) {
                             Task {
                                 await preferences.makeDefaultBrowser()
-                                isDefault = preferences.isDefaultBrowser
+                                withAnimation(BrowserStore.spring) { isDefault = preferences.isDefaultBrowser }
                             }
                         }
                     }
@@ -454,7 +567,7 @@ private struct GeneralSettings: View {
             } header: {
                 Text("Tabs and Media")
             } footer: {
-                Text("A sleeping tab is freed from memory and reloads when you click it; tabs playing audio, using the camera or holding typed text never sleep. Pinned tabs and favorites are never archived. When you leave the tab of a video playing with sound, it keeps playing in a corner of the screen. Sites you have visited or bookmarked start loading as soon as they are the top suggestion, so they open instantly when you press Return.")
+                Text("A sleeping tab is freed from memory and reloads when you click it; tabs playing audio, using the camera or holding typed text never sleep. Pinned tabs and favorites are never archived. When you leave the tab of a video playing with sound, it keeps playing in Mira's floating Liquid Glass window. Sites you have visited or bookmarked start loading as soon as they are the top suggestion, so they open instantly when you press Return.")
                     .settingsFooter()
             }
         }
@@ -463,33 +576,45 @@ private struct GeneralSettings: View {
     }
 }
 
+// MARK: - Görünüm
+
 private struct AppearanceSettings: View {
     @ObservedObject private var preferences = Preferences.shared
+    @Namespace private var themeRing
+    @Namespace private var sidebarRing
 
     var body: some View {
         Form {
             Section {
-                HStack(spacing: 14) {
+                HStack(spacing: 16) {
                     ForEach(AppearanceMode.allCases) { mode in
-                        AppearanceTile(mode: mode, isSelected: preferences.appearance == mode) {
-                            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { preferences.appearance = mode }
+                        AppearanceTile(mode: mode, isSelected: preferences.appearance == mode, ring: themeRing) {
+                            withAnimation(BrowserStore.spring) { preferences.appearance = mode }
                         }
                     }
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
+                .padding(.vertical, 8)
             } header: {
                 Text("Theme")
             } footer: {
                 Text("System: when macOS switches between light and dark, Mira, space colors and websites switch too.")
                     .settingsFooter()
             }
+
             if Theme.usesGlass {
                 Section {
-                    Picker("Sidebar", selection: $preferences.sidebarStyle) {
-                        ForEach(SidebarStyle.allCases) { Text($0.name).tag($0) }
+                    HStack(spacing: 14) {
+                        ForEach(SidebarStyle.allCases) { style in
+                            SidebarStyleTile(style: style, isSelected: preferences.sidebarStyle == style, ring: sidebarRing) {
+                                withAnimation(BrowserStore.spring) { preferences.sidebarStyle = style }
+                            }
+                        }
                     }
-                    .pickerStyle(.radioGroup)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                } header: {
+                    Text("Sidebar Style")
                 } footer: {
                     Text("Arc: the sidebar takes the space's color and blends with the window; the page floats on top as a card. Liquid Glass: the sidebar is a separate macOS 26 glass panel.")
                         .settingsFooter()
@@ -500,56 +625,145 @@ private struct AppearanceSettings: View {
     }
 }
 
-/// Sistem Ayarları'ndaki gibi küçük pencere önizlemeli görünüm seçimi.
 private struct AppearanceTile: View {
     let mode: AppearanceMode
     let isSelected: Bool
+    let ring: Namespace.ID
     let action: () -> Void
+    @ViewState private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 7) {
+            VStack(spacing: 8) {
                 preview
-                    .frame(width: 104, height: 66)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(isSelected ? Color.accentColor : Color.primary.opacity(0.12), lineWidth: isSelected ? 2.5 : 1)
-                    )
-                    .scaleEffect(isSelected ? 1 : 0.97)
+                    .frame(width: 116, height: 74)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay {
+                        if isSelected {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(Color.accentColor, lineWidth: 2.5)
+                                .matchedGeometryEffect(id: "appearance-ring", in: ring)
+                        } else {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(hovering ? 0.25 : 0.12), lineWidth: 1)
+                        }
+                    }
+                    .shadow(color: isSelected ? Color.accentColor.opacity(0.24) : .black.opacity(0.08), radius: isSelected ? 10 : 4, y: 3)
+                    .scaleEffect(isSelected ? 1.02 : (hovering ? 1.0 : 0.97))
+
                 Text(mode.name)
-                    .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
                     .foregroundStyle(isSelected ? .primary : .secondary)
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle(scale: 0.96))
+        .onHover { value in withAnimation(BrowserStore.snappy) { hovering = value } }
     }
 
     @ViewBuilder
     private var preview: some View {
         switch mode {
-        case .light: window(dark: false)
-        case .dark: window(dark: true)
+        case .light: miniWindow(dark: false)
+        case .dark: miniWindow(dark: true)
         default:
             HStack(spacing: 0) {
-                window(dark: false).frame(width: 52).clipped()
-                window(dark: true).frame(width: 52).clipped()
+                miniWindow(dark: false).frame(width: 58).clipped()
+                miniWindow(dark: true).frame(width: 58).clipped()
             }
         }
     }
 
-    private func window(dark: Bool) -> some View {
+    private func miniWindow(dark: Bool) -> some View {
         ZStack(alignment: .topLeading) {
-            (dark ? Color(white: 0.16) : Color(white: 0.93))
+            LinearGradient(
+                colors: dark
+                    ? [Color(red: 0.22, green: 0.23, blue: 0.34), Color(red: 0.17, green: 0.18, blue: 0.26)]
+                    : [Color(red: 0.87, green: 0.89, blue: 0.95), Color(red: 0.91, green: 0.90, blue: 0.96)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
             HStack(spacing: 4) {
-                RoundedRectangle(cornerRadius: 3).fill(dark ? Color(white: 0.24) : .white.opacity(0.9)).frame(width: 26)
-                RoundedRectangle(cornerRadius: 3).fill(dark ? Color(white: 0.3) : .white)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 2.5) {
+                        Circle().fill(.red.opacity(0.85)).frame(width: 4, height: 4)
+                        Circle().fill(.yellow.opacity(0.85)).frame(width: 4, height: 4)
+                        Circle().fill(.green.opacity(0.85)).frame(width: 4, height: 4)
+                    }
+                    RoundedRectangle(cornerRadius: 2).fill(dark ? .white.opacity(0.18) : .white.opacity(0.8)).frame(height: 6)
+                    RoundedRectangle(cornerRadius: 2).fill(dark ? .white.opacity(0.1) : .black.opacity(0.08)).frame(width: 18, height: 4)
+                    Spacer()
+                }
+                .padding(5)
+                .frame(width: 34)
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(dark ? Color(white: 0.12) : Color.white)
+                    .shadow(color: .black.opacity(0.1), radius: 2, y: 1)
             }
-            .padding(6)
+            .padding(5)
         }
     }
 }
+
+private struct SidebarStyleTile: View {
+    let style: SidebarStyle
+    let isSelected: Bool
+    let ring: Namespace.ID
+    let action: () -> Void
+    @ViewState private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                ZStack {
+                    LinearGradient(
+                        colors: [Color.indigo.opacity(0.42), Color.purple.opacity(0.32)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing
+                    )
+                    HStack(spacing: style == .glass ? 6 : 0) {
+                        RoundedRectangle(cornerRadius: style == .glass ? 6 : 0, style: .continuous)
+                            .fill(style == .glass ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(Color.clear))
+                            .overlay {
+                                if style == .glass {
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .strokeBorder(.white.opacity(0.45), lineWidth: 0.7)
+                                }
+                            }
+                            .frame(width: 52)
+                            .padding(.vertical, style == .glass ? 5 : 0)
+                            .padding(.leading, style == .glass ? 5 : 0)
+
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color(nsColor: .windowBackgroundColor).opacity(0.94))
+                            .padding(5)
+                    }
+                }
+                .frame(height: 68)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay {
+                    if isSelected {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(Color.accentColor, lineWidth: 2.2)
+                            .matchedGeometryEffect(id: "sidebar-ring", in: ring)
+                    } else {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(hovering ? 0.25 : 0.12), lineWidth: 1)
+                    }
+                }
+                .scaleEffect(isSelected ? 1.01 : 0.98)
+
+                Text(style == .arc ? "Arc (Blended)" : "Liquid Glass Panel")
+                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected ? .primary : .secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle(scale: 0.97))
+        .onHover { value in withAnimation(BrowserStore.snappy) { hovering = value } }
+    }
+}
+
+// MARK: - Çeviri
 
 private struct TranslationSettings: View {
     @ObservedObject private var translator = PageTranslator.shared
@@ -582,7 +796,7 @@ private struct TranslationSettings: View {
                     HStack {
                         Text(PageTranslator.name(of: Locale.Language(identifier: code)))
                         Spacer()
-                        Button("Remove") { withAnimation { translator.setAlwaysTranslate(code, false) } }
+                        Button("Remove") { withAnimation(BrowserStore.spring) { translator.setAlwaysTranslate(code, false) } }
                     }
                 }
             } header: {
@@ -593,7 +807,12 @@ private struct TranslationSettings: View {
     }
 }
 
+// MARK: - Hakkında (Animasyonlu Liquid Glass Vitrin)
+
 private struct AboutSettings: View {
+    @ViewState private var appeared = false
+    @ViewState private var iconHovered = false
+
     private var version: String {
         let info = Bundle.main.infoDictionary
         let short = info?["CFBundleShortVersionString"] as? String ?? "1.0"
@@ -602,50 +821,96 @@ private struct AboutSettings: View {
     }
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 18) {
             Spacer()
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .frame(width: 112, height: 112)
-                .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
-            VStack(spacing: 4) {
+
+            ZStack {
+                Circle()
+                    .fill(RadialGradient(colors: [Color.cyan.opacity(0.28), Color.indigo.opacity(0.14), .clear], center: .center, startRadius: 10, endRadius: 96))
+                    .frame(width: 192, height: 192)
+                    .scaleEffect(iconHovered ? 1.08 : 1)
+
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .frame(width: 112, height: 112)
+                    .shadow(color: .black.opacity(0.22), radius: 18, y: 8)
+                    .scaleEffect(iconHovered ? 1.06 : 1)
+                    .rotationEffect(.degrees(iconHovered ? -3 : 0))
+            }
+            .onHover { hovering in withAnimation(BrowserStore.spring) { iconHovered = hovering } }
+            .opacity(appeared ? 1 : 0)
+            .scaleEffect(appeared ? 1 : 0.9)
+
+            VStack(spacing: 6) {
                 Text("Mira")
-                    .font(.system(size: 26, weight: .semibold, design: .rounded))
+                    .font(.system(size: 30, weight: .bold, design: .rounded))
+                    .tracking(-0.5)
                 Text(version)
-                    .font(.system(size: 12))
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.secondary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
+                    .glassCapsule()
                     .textSelection(.enabled)
             }
-            Text("A fast, calm browser that respects your privacy.\nBuilt-in ad blocker, on-device translation and Liquid Glass design.")
+            .opacity(appeared ? 1 : 0)
+            .offset(y: appeared ? 0 : 10)
+
+            Text("A fast, calm browser that respects your privacy.\nBuilt-in ad blocker, on-device AI, translation and Liquid Glass design.")
                 .multilineTextAlignment(.center)
-                .font(.system(size: 12.5))
+                .font(.system(size: 13))
                 .foregroundStyle(.secondary)
+                .lineSpacing(3)
+                .opacity(appeared ? 1 : 0)
+                .offset(y: appeared ? 0 : 12)
+
+            HStack(spacing: 8) {
+                ForEach(["SwiftUI", "WebKit", "Local AI", "Liquid Glass"], id: \.self) { pill in
+                    Text(pill)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .glassCapsule()
+                }
+            }
+            .padding(.top, 4)
+            .opacity(appeared ? 1 : 0)
+            .offset(y: appeared ? 0 : 14)
+
             Spacer()
+
             Text("macOS \(ProcessInfo.processInfo.operatingSystemVersionString) · WebKit")
                 .font(.system(size: 10.5))
                 .foregroundStyle(.tertiary)
-                .padding(.bottom, 18)
+                .padding(.bottom, 20)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear {
+            withAnimation(.spring(response: 0.55, dampingFraction: 0.82)) { appeared = true }
+        }
     }
 }
 
+// MARK: - Gizlilik
+
 private struct PrivacySettings: View {
     @EnvironmentObject private var store: BrowserStore
-    @ObservedObject private var permissions = SitePermissions.shared
     @ViewState private var confirmsDataRemoval = false
 
     var body: some View {
         Form {
             Section {
                 LabeledContent("History") {
-                    Button("Clear History") {
+                    GlassActionButton(title: "Clear History", systemImage: "clock.arrow.circlepath") {
                         HistoryStore.shared.clear()
                         store.showToast("History cleared", icon: "clock.arrow.circlepath")
                     }
                 }
                 LabeledContent("Cookies and website data") {
-                    Button("Delete All…") { confirmsDataRemoval = true }
+                    GlassActionButton(title: "Delete All…", systemImage: "trash", role: .destructive) {
+                        confirmsDataRemoval = true
+                    }
                 }
             } footer: {
                 Text("Deleting website data signs you out of every site.")
@@ -665,18 +930,9 @@ private struct PrivacySettings: View {
             Text("This can't be undone; you'll be signed out of open sessions.")
         }
     }
-
-    private func summary(for host: String) -> String {
-        var parts = MediaDevice.rememberable.compactMap { device in
-            permissions.state(of: device, for: host).map { "\(device.name): \($0 ? "Allowed" : "Blocked")" }
-        }
-        if !permissions.isJavaScriptEnabled(for: host) { parts.append("JavaScript off") }
-        if !permissions.isBlockerEnabled(for: host) { parts.append("Ad blocker off") }
-        let zoom = SiteZoom.value(for: host)
-        if abs(zoom - 1) > 0.001 { parts.append("Zoom \(Int((zoom * 100).rounded()))%") }
-        return parts.joined(separator: " · ")
-    }
 }
+
+// MARK: - Site İzinleri
 
 private struct SiteSettings: View {
     @EnvironmentObject private var store: BrowserStore
@@ -712,20 +968,44 @@ private struct SiteSettings: View {
     }
 }
 
+// MARK: - Reklam Engelleyici
+
 private struct BlockerSettings: View {
     @EnvironmentObject private var store: BrowserStore
 
     var body: some View {
         Form {
             Section {
-                Toggle("Ad blocker", isOn: Binding(
-                    get: { store.isBlockerEnabled },
-                    set: { if $0 != store.isBlockerEnabled { store.toggleBlocker() } }
-                ))
+                HStack(spacing: 12) {
+                    Image(systemName: store.isBlockerEnabled ? "shield.lefthalf.filled.badge.checkmark" : "shield.slash")
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(store.isBlockerEnabled ? .green : .secondary)
+                        .symbolEffect(.bounce, value: store.isBlockerEnabled)
+                        .contentTransition(.symbolEffect(.replace))
+                        .frame(width: 34)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(store.isBlockerEnabled ? "Protection Active" : "Protection Paused")
+                            .font(.system(size: 14, weight: .semibold))
+                            .contentTransition(.opacity)
+                        Text(store.isBlockerEnabled ? "Blocking ads, trackers, and cookie prompts locally." : "Turn on to resume blocking across all tabs.")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { store.isBlockerEnabled },
+                        set: { if $0 != store.isBlockerEnabled { withAnimation(BrowserStore.spring) { store.toggleBlocker() } } }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                }
+                .padding(.vertical, 4)
+
                 ForEach(BlockerCategory.allCases) { category in
                     Toggle(isOn: Binding(
                         get: { ContentBlocker.shared.isOn(category) },
-                        set: { store.setBlockerCategory(category, $0) }
+                        set: { on in withAnimation(BrowserStore.snappy) { store.setBlockerCategory(category, on) } }
                     )) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(category.name)
@@ -735,7 +1015,8 @@ private struct BlockerSettings: View {
                         }
                     }
                     .disabled(!store.isBlockerEnabled)
-                    .padding(.leading, 12)
+                    .opacity(store.isBlockerEnabled ? 1 : 0.45)
+                    .padding(.leading, 8)
                 }
             } header: {
                 Text("Ad Blocker")
@@ -745,10 +1026,10 @@ private struct BlockerSettings: View {
             }
         }
         .formStyle(.grouped)
+        .animation(BrowserStore.spring, value: store.isBlockerEnabled)
     }
 }
 
-/// Ayarlar'daki site satırı: açılınca o sitenin tüm izinleri buradan değiştirilir.
 private struct SiteSettingsRow: View {
     let host: String
     let summary: String
@@ -780,7 +1061,7 @@ private struct SiteSettingsRow: View {
             HStack {
                 Spacer()
                 Button("Reset this site's settings", role: .destructive) {
-                    withAnimation { permissions.remove(host: host) }
+                    withAnimation(BrowserStore.spring) { permissions.remove(host: host) }
                 }
             }
         } label: {
@@ -827,6 +1108,8 @@ enum WebsiteData {
     }
 }
 
+// MARK: - Eklentiler
+
 private struct ExtensionSettings: View {
     @ObservedObject private var extensions = ExtensionManager.shared
 
@@ -851,7 +1134,7 @@ private struct ExtensionSettings: View {
                         if item.context.optionsPageURL != nil {
                             Button("Options") { extensions.openOptions(item) }
                         }
-                        Button("Remove") { extensions.uninstall(item) }
+                        Button("Remove") { withAnimation(BrowserStore.spring) { extensions.uninstall(item) } }
                     }
                 }
             } header: {
@@ -861,14 +1144,16 @@ private struct ExtensionSettings: View {
                     .settingsFooter()
             }
             Section {
-                Button("Load Extension…") { extensions.chooseAndInstall() }
+                GlassActionButton(title: "Load Extension…", systemImage: "puzzlepiece.extension", prominent: true) {
+                    extensions.chooseAndInstall()
+                }
             }
         }
         .formStyle(.grouped)
     }
 }
 
-// MARK: - Yapay zekâ
+// MARK: - Yapay Zekâ
 
 private struct AISettingsPane: View {
     @ObservedObject private var settings = AISettings.shared
@@ -878,7 +1163,7 @@ private struct AISettingsPane: View {
             Section {
                 ForEach(AIProviderKind.allCases) { kind in
                     ProviderRow(kind: kind, isSelected: settings.provider == kind, status: status(of: kind)) {
-                        withAnimation(.snappy(duration: 0.2)) { settings.provider = kind }
+                        withAnimation(BrowserStore.spring) { settings.provider = kind }
                     }
                 }
             } header: {
@@ -901,13 +1186,16 @@ private struct AISettingsPane: View {
                     LabeledContent("To download a model") {
                         Text("ollama pull qwen3:4b").font(.system(.body, design: .monospaced)).textSelection(.enabled)
                     }
-                    Button("Refresh") { Task { await settings.refreshOllama() } }
+                    GlassActionButton(title: "Refresh", systemImage: "arrow.clockwise") {
+                        Task { await settings.refreshOllama() }
+                    }
                 } header: {
                     Text("Ollama")
                 } footer: {
                     Text("Install Ollama from ollama.com, open it, then download a model in Terminal. With 16 GB of RAM, qwen3:4b, gemma3:4b or llama3.2:3b are good choices; Qwen is recommended for the agent.")
                         .settingsFooter()
                 }
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
             if settings.provider == .openAI {
@@ -922,13 +1210,16 @@ private struct AISettingsPane: View {
                             ForEach(settings.openAIModels, id: \.self) { Text($0).tag($0) }
                         }
                     }
-                    Button("Refresh") { Task { await settings.refreshOpenAI() } }
+                    GlassActionButton(title: "Refresh", systemImage: "arrow.clockwise") {
+                        Task { await settings.refreshOpenAI() }
+                    }
                 } header: {
                     Text("LM Studio")
                 } footer: {
                     Text("Load a model in LM Studio and start the server from the Developer tab. Other OpenAI-compatible local servers (llama.cpp, Jan…) work too.")
                         .settingsFooter()
                 }
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
             Section {
@@ -939,7 +1230,7 @@ private struct AISettingsPane: View {
             } header: {
                 Text("Agent")
             } footer: {
-                Text("The agent opens pages, clicks and types for you. It never types into sensitive fields like passwords, cards or ID details; it leaves those steps to you. While it works, the tab glows and you can stop it at any time.")
+                Text("The agent opens pages, clicks and types for you with Mira's 3D AI cursor. It never types into sensitive fields like passwords, cards or ID details; it leaves those steps to you.")
                     .settingsFooter()
             }
 
@@ -951,6 +1242,7 @@ private struct AISettingsPane: View {
             }
         }
         .formStyle(.grouped)
+        .animation(BrowserStore.spring, value: settings.provider)
         .task { await settings.refresh() }
     }
 
@@ -980,17 +1272,19 @@ private struct ProviderRow: View {
     let isSelected: Bool
     let status: (ok: Bool?, text: String)
     let action: () -> Void
+    @ViewState private var hovering = false
 
     var body: some View {
         Button(action: action) {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: isSelected ? "largecircle.fill.circle" : "circle")
-                    .font(.system(size: 14))
-                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(isSelected ? Theme.miraRose : Color.secondary)
+                    .contentTransition(.symbolEffect(.replace))
                     .padding(.top, 1)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
-                        Text(kind.name).font(.system(size: 13, weight: .medium))
+                        Text(kind.name).font(.system(size: 13, weight: isSelected ? .semibold : .medium))
                         HStack(spacing: 4) {
                             Circle()
                                 .fill(status.ok == nil ? Color.secondary : status.ok! ? Color.green : Color.orange)
@@ -1000,6 +1294,9 @@ private struct ProviderRow: View {
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(.primary.opacity(0.05)))
                     }
                     Text(kind.detail)
                         .font(.system(size: 11.5))
@@ -1008,8 +1305,15 @@ private struct ProviderRow: View {
                 }
                 Spacer(minLength: 0)
             }
+            .padding(.vertical, 3)
+            .padding(.horizontal, 4)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(isSelected ? Theme.miraRose.opacity(0.08) : .primary.opacity(hovering ? 0.04 : 0))
+            )
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle(scale: 0.99))
+        .onHover { value in withAnimation(.easeOut(duration: 0.12)) { hovering = value } }
     }
 }
