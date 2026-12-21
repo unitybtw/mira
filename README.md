@@ -28,6 +28,12 @@
 
 ---
 
+## How Mira is made
+
+**Mira is heavily AI-assisted.** Most of the code, the website and the promo video were written with Claude (Anthropic's AI model), working from my direction. I decide what gets built, use Mira as my daily browser, test every change, and report what's broken until it's fixed.
+
+[AI_PROMPT.md](AI_PROMPT.md) is the project brief I give the AI so it understands the codebase and its rules. If you review the code or contribute, please keep this in mind and give it the same scrutiny you'd give any generated code. Bug reports are very welcome.
+
 ## Overview
 
 **Mira** is an open-source macOS browser focused on calm productivity, fluid spring-animated UI, and strict privacy. It combines a vertical tab sidebar, Spaces with separate profiles, a floating page card, and an on-device AI assistant — all running natively on WebKit (`WKWebView`).
