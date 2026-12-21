@@ -436,6 +436,7 @@ final class AIAssistant: ObservableObject {
             let url = URLInput.url(from: text)
             tab.load(url)
             await waitForPage(tab)
+            await PageAgentScript.showCursor(in: webView, label: "Reading…")
             return ("Opened \(url.host()?.replacingOccurrences(of: "www.", with: "") ?? url.absoluteString)", "opened \(tab.displayURL?.absoluteString ?? url.absoluteString)")
         case "search":
             guard !text.isEmpty || AgentSites.all.contains(where: { $0.key == site && !$0.home.isEmpty }) else {
@@ -444,12 +445,14 @@ final class AIAssistant: ObservableObject {
             let (url, siteName) = AgentSites.url(site: site, query: text, language: language)
             tab.load(url)
             await waitForPage(tab)
+            await PageAgentScript.showCursor(in: webView, label: "Reading…")
             if text.isEmpty { return ("Opened \(siteName)", "\(siteName) home page is open") }
             return ("Searched \(siteName) for “\(text)”", "search results for \"\(text)\" are open on \(tab.displayURL?.host() ?? siteName)")
         case "back":
             guard webView.canGoBack else { return ("Couldn't go back", "error: there is no previous page") }
             tab.goBack()
             await waitForPage(tab)
+            await PageAgentScript.showCursor(in: webView, label: "Reading…")
             return ("Went back", "went back to \(tab.displayURL?.absoluteString ?? "previous page")")
         case "scroll_down", "scroll_up":
             guard snapshot != nil else { return ("No page", "error: no page is open; use navigate or search") }
