@@ -663,6 +663,12 @@ final class BrowserStore: ObservableObject {
         scheduleSave()
     }
 
+    func setSpaceIcon(_ icon: String, for id: UUID) {
+        guard let index = spaces.firstIndex(where: { $0.id == id }), !icon.isEmpty else { return }
+        spaces[index].icon = icon
+        scheduleSave()
+    }
+
     func setTheme(_ themeID: String, for id: UUID) {
         guard let index = spaces.firstIndex(where: { $0.id == id }) else { return }
         withAnimation(.easeInOut(duration: 0.45)) { spaces[index].themeID = themeID }
