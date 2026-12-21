@@ -17,9 +17,6 @@ struct ContentView: View {
                     SidebarView()
                         .modifier(SidebarGlassPanel(theme: store.theme))
                         .padding([.leading, .vertical], Theme.panelInset)
-                        // Açılışta kenar çubuğu soldan süzülerek gelir.
-                        .offset(x: store.hasLaunched ? 0 : -18)
-                        .opacity(store.hasLaunched ? 1 : 0)
                         .transition(.move(edge: .leading).combined(with: .opacity))
                 }
                 WebCard()
@@ -41,10 +38,6 @@ struct ContentView: View {
                     .padding(.vertical, Theme.cardInset)
                     .padding(.trailing, Theme.cardInset)
                     .padding(.leading, store.isSidebarVisible ? Theme.panelInset : Theme.cardInset)
-                    // Sayfa kartı sidebar'dan biraz sonra, hafifçe büyüyerek belirir.
-                    .scaleEffect(store.hasLaunched ? 1 : 0.985)
-                    .opacity(store.hasLaunched ? 1 : 0)
-                    .animation(.spring(response: 0.55, dampingFraction: 0.9).delay(0.06), value: store.hasLaunched)
                 if assistant.isVisible {
                     AIPanel()
                         .frame(width: 372)
@@ -123,11 +116,7 @@ struct ContentView: View {
             Preferences.shared.applyAppearance()
             store.colorScheme = systemScheme
             store.installEventMonitors()
-            // Pencere ekrana gelip ilk kare çizildikten sonra içerik akıcı biçimde açılır.
-            guard !store.hasLaunched else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-                withAnimation(.spring(response: 0.5, dampingFraction: 0.88)) { store.hasLaunched = true }
-            }
+            store.hasLaunched = true
         }
         .onChange(of: systemScheme) {
             withAnimation(.easeInOut(duration: 0.4)) { store.colorScheme = systemScheme }
@@ -301,33 +290,16 @@ private struct ToastView: View {
     }
 }
 
-/// Açık sekme yokken: alanın renk tonunu taşıyan sade bir karşılama sayfası.
+/// Açık sekme yokken: alanın renk tonunu taşıyan sade boş yüzey.
 struct EmptyCard: View {
     @EnvironmentObject private var store: BrowserStore
 
     var body: some View {
         let theme = store.theme
-        let space = store.currentSpace
-        VStack(spacing: 14) {
-            SpaceIcon(icon: space.icon, size: 26)
-                .frame(width: 64, height: 64)
-                .background(theme.selectedFill.opacity(theme.isLight ? 0.8 : 0.6),
-                            in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            Text(space.name)
-                .font(.system(size: 17, weight: .semibold))
-            GlassActionButton(title: "New Tab", systemImage: "plus", shortcut: "⌘T") {
-                store.showPalette(editCurrentTab: false)
-            }
-            .padding(.top, 4)
+        ZStack {
+            ThemeBackground(theme: theme)
+            Rectangle().fill(theme.isLight ? Color.white.opacity(0.42) : Color.white.opacity(0.045))
         }
-        .foregroundStyle(theme.foreground)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background {
-            // Kenar çubuğuyla aynı renk ailesi; kart olduğu anlaşılsın diye hafifçe açılır.
-            ZStack {
-                ThemeBackground(theme: theme)
-                Rectangle().fill(theme.isLight ? Color.white.opacity(0.42) : Color.white.opacity(0.045))
-            }
-        }
     }
 }
