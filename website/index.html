@@ -3,199 +3,168 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Mira — A native macOS browser</title>
-  <meta name="description" content="Mira is an open-source, Arc-inspired macOS browser built with Swift, SwiftUI, and WebKit. Tabs in a sidebar, Spaces, Split View, and local AI.">
-  <link rel="icon" href="assets/favicon.png" media="(prefers-color-scheme: dark)">
-  <link rel="icon" href="assets/icon-light.png" media="(prefers-color-scheme: light)">
+  <title>Mira, a browser for the Mac</title>
+  <meta name="description" content="Mira is a free, open-source browser for the Mac. Tabs live in a sidebar, sorted into spaces; the page gets the rest of the screen; the AI runs on your Mac.">
   <link rel="icon" href="assets/favicon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,600..800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,500..800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-space="personal">
+<canvas id="starfield" class="starfield" aria-hidden="true"></canvas>
 
 <header class="nav">
-  <a class="brand" href="#">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="assets/icon-dark.png">
-      <source media="(prefers-color-scheme: light)" srcset="assets/icon-light.png">
-      <img src="assets/icon.png" alt="" width="28" height="28">
-    </picture>
+  <a class="brand" href="#top">
+    <img src="assets/icon-dark.png" alt="" width="30" height="30">
     <span>Mira</span>
   </a>
   <nav aria-label="Primary">
-    <a href="#showcase">Showcase</a>
-    <a href="#command">Command Bar</a>
-    <a href="#features">Features</a>
-    <a href="#privacy">Privacy</a>
+    <a href="#tour">Tour</a>
+    <a href="#more">Everything else</a>
+    <a href="#build">Build it</a>
     <a href="https://github.com/unitybtw/mira" target="_blank" rel="noopener">GitHub</a>
   </nav>
-  <div class="nav-actions">
-    <button type="button" class="kbd-trigger" data-open-palette title="Open Command Bar (⌘T)">
-      <span>Search</span>
-      <kbd>⌘T</kbd>
-    </button>
-    <a class="button small" href="https://github.com/unitybtw/mira" target="_blank" rel="noopener">GitHub</a>
-  </div>
 </header>
 
-<main>
+<main id="top">
   <section class="hero">
-    <div class="hero-text">
-      <a class="eyebrow" href="https://github.com/unitybtw/mira" target="_blank" rel="noopener">
-        <span class="eyebrow-dot"></span>
-        Open source &middot; MIT License
-      </a>
-      <h1>Tabs on the side, the page up&nbsp;front.</h1>
-      <p class="lede">A native, Arc-inspired macOS browser built with Swift, SwiftUI, and WebKit. Spaces, Split View, Liquid Glass, and local AI that never leaves your Mac.</p>
+    <h1 class="hero-title">
+      <span class="ht-side">Tabs on the side.</span>
+      <span class="ht-page">The page up front.</span>
+    </h1>
+    <div class="hero-foot">
+      <p class="lede">Mira is a free, open-source browser for the Mac. The window below isn't a screenshot: it's Mira's interface, rebuilt for this page. Click a tab, switch spaces, drag a tab onto the page.</p>
       <div class="actions">
-        <a class="button" href="https://github.com/unitybtw/mira" target="_blank" rel="noopener">View on GitHub</a>
-        <button type="button" class="button ghost" data-open-palette>Try Command Bar <kbd>⌘T</kbd></button>
-      </div>
-      <p class="fineprint">macOS 15.4+ &middot; Apple Intelligence on macOS 26+ &middot; No Xcode required to build.</p>
-    </div>
-
-    <!-- Real macOS Screenshots Showcase (Zero mock HTML) -->
-    <div id="showcase" class="showcase">
-      <div class="showcase-tabs" role="tablist" aria-label="Mira screenshots">
-        <button type="button" role="tab" data-shot="split" aria-selected="true">Split View &amp; Liquid Glass ⌘T</button>
-        <button type="button" role="tab" data-shot="dark" aria-selected="false">Dark &middot; Ocean Space</button>
-        <button type="button" role="tab" data-shot="light" aria-selected="false">Light &middot; Sky Space</button>
-      </div>
-
-      <figure class="shot-stage">
-        <img id="shot-split" class="shot active" src="assets/mira-split.jpg" alt="Real screenshot of Mira on macOS showing Split View with GitHub and Swift.org side by side beneath the Liquid Glass Command Bar." width="2000" height="1482">
-        <img id="shot-dark" class="shot" src="assets/mira-dark.jpg" alt="Real screenshot of Mira on macOS in dark mode with the Ocean space, Open Source folder, favorites, and GitHub open." width="2000" height="1482" loading="lazy">
-        <img id="shot-light" class="shot" src="assets/mira-light.jpg" alt="Real screenshot of Mira on macOS in light mode with the Sky space and Swift.org open." width="2000" height="1482" loading="lazy">
-      </figure>
-
-      <figcaption class="shot-caption" id="shot-caption">
-        Real screenshot captured directly from <code>build/Mira.app</code> on macOS — featuring native Split View and Liquid Glass ⌘T.
-      </figcaption>
-    </div>
-  </section>
-
-  <!-- Live Working Command Bar -->
-  <section id="command" class="command">
-    <div class="command-text">
-      <h2>Everything starts with ⌘T.</h2>
-      <p>The real Command Bar does math, converts units, checks world clocks, jumps to sites, and switches Spaces instantly. Try it here or press <kbd>⌘T</kbd> anywhere on this page.</p>
-      <div class="command-cta">
-        <button type="button" class="button" data-open-palette>Open Floating ⌘T</button>
-      </div>
-    </div>
-    <div class="inline-palette">
-      <label class="inline-palette-field">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg>
-        <input id="inline-palette-input" type="text" autocomplete="off" spellcheck="false" placeholder="Calculate, convert units, check time, or run a command…">
-      </label>
-      <div class="inline-palette-results" id="inline-palette-results"></div>
-      <div class="examples" aria-label="Examples">
-        <button type="button">12*(3+4)</button>
-        <button type="button">5 km to mi</button>
-        <button type="button">100 f to c</button>
-        <button type="button">time in tokyo</button>
-        <button type="button">yt lofi</button>
-        <button type="button">light</button>
+        <a class="button" href="https://github.com/unitybtw/mira" target="_blank" rel="noopener">Get Mira on GitHub</a>
+        <button type="button" class="button quiet" data-palette>Open the command bar <kbd>⌘K</kbd></button>
       </div>
     </div>
   </section>
 
-  <section id="features" class="features">
-    <h2>Built natively for macOS.</h2>
-    <div class="groups">
-      <article>
-        <h3>Organize</h3>
-        <dl>
-          <dt>Spaces &amp; Profiles</dt><dd>Work, personal, focus — each with its own theme, icon, and optional isolated cookies.</dd>
-          <dt>Live Tab Dragging</dt><dd>Spring-animated drag engine with pin zones, folders, and drop-to-split.</dd>
-          <dt>AI Tab Organizer <kbd>⌥⌘E</kbd></dt><dd>Groups today's tabs into collapsible topic clusters with one-click Undo.</dd>
-          <dt>Link Routing</dt><dd>Automatically route external links for specific domains into the right Space.</dd>
-        </dl>
+  <section id="tour" class="tour">
+    <div class="tour-stage" id="stage">
+      <div class="stage-frame" id="stage-frame">
+        <div class="mira booting" id="mira" role="application" aria-label="Interactive copy of the Mira browser window">
+
+          <aside class="m-side">
+            <div class="m-toolbar">
+              <span class="m-lights" aria-hidden="true"><i></i><i></i><i></i></span>
+              <button class="m-ic" data-act="sidebar" title="Hide sidebar"><svg viewBox="0 0 20 20"><rect x="2.5" y="4" width="15" height="12" rx="2.8"/><path d="M7.5 4v12"/></svg></button>
+              <span class="m-flex"></span>
+              <button class="m-ic" data-act="back" title="Back"><svg viewBox="0 0 20 20"><path d="M16 10H4.5M9 5.5 4.5 10 9 14.5"/></svg></button>
+              <button class="m-ic" data-act="forward" title="Forward"><svg viewBox="0 0 20 20"><path d="M4 10h11.5M11 5.5l4.5 4.5-4.5 4.5"/></svg></button>
+              <button class="m-ic" data-act="reload" title="Reload"><svg viewBox="0 0 20 20"><path d="M15.6 10.2a5.6 5.6 0 1 1-1.7-4.1M15.6 3.8v3.6H12"/></svg></button>
+            </div>
+            <button class="m-address" data-act="palette" title="Search or enter address">
+              <svg viewBox="0 0 20 20"><rect x="5.2" y="9" width="9.6" height="7.4" rx="1.8"/><path d="M7.3 9V7.1a2.7 2.7 0 0 1 5.4 0V9"/></svg>
+              <span id="m-host"></span>
+            </button>
+            <div class="m-favs" id="m-favs"></div>
+            <div class="m-list-view"><div class="m-list" id="m-list"></div></div>
+            <div class="m-bottom">
+              <button class="m-ic" data-act="library" title="Library"><svg viewBox="0 0 20 20"><path d="M4 4.5v11M7 4.5v11M10 4.5v11M12.6 5.3l3.4 9.8M3 15.5h14"/></svg></button>
+              <div class="m-spaces" id="m-spaces"></div>
+              <button class="m-ic" data-act="ai" title="Mira AI"><span class="m-orb"></span></button>
+              <button class="m-ic" data-act="palette" title="New tab"><svg viewBox="0 0 20 20"><path d="M10 4.5v11M4.5 10h11"/></svg></button>
+            </div>
+          </aside>
+
+          <div class="m-main">
+            <div class="m-cards" id="m-cards"></div>
+            <aside class="m-ai" id="m-ai" aria-label="Mira AI">
+              <header>
+                <span class="ai-orb"></span><b>Mira AI</b>
+                <button class="m-ic" data-act="ai" title="Close"><svg viewBox="0 0 20 20"><path d="M6 6l8 8M14 6l-8 8"/></svg></button>
+              </header>
+              <div class="ai-thread" id="ai-thread"></div>
+              <div class="ai-chips" id="ai-chips"></div>
+              <div class="ai-field"><span>Ask about this page</span><i>↑</i></div>
+            </aside>
+            <div class="m-drop" id="m-drop"><div class="m-drop-zone" id="m-drop-zone"><span>Open side by side</span></div></div>
+          </div>
+
+          <div class="m-palette" id="m-palette" hidden>
+            <label class="m-pal-field">
+              <svg viewBox="0 0 20 20"><circle cx="8.6" cy="8.6" r="5.4"/><path d="m12.8 12.8 4 4"/></svg>
+              <input id="m-pal-input" type="text" autocomplete="off" spellcheck="false" placeholder="Search, enter an address or type a command…" aria-label="Command bar">
+            </label>
+            <div class="m-pal-list" id="m-pal-list" role="listbox"></div>
+          </div>
+
+          <div class="m-toast" id="m-toast" role="status"></div>
+          <div class="m-cursor" id="m-cursor" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5.5 3.5v15.6l4-3.9 2.7 6.1 2.6-1.1-2.6-6h5.6z"/></svg></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="chapters">
+      <article class="chapter" data-chapter="tabs">
+        <h2>Your tabs live on the side.</h2>
+        <p>A readable list instead of a row of shrinking slivers. Favorites sit on top as tiles, folders hold the rest, and titles never get cut to three letters.</p>
       </article>
-      <article>
-        <h3>Read &amp; Customize</h3>
-        <dl>
-          <dt>Reader Mode &amp; Read Aloud</dt><dd>Clean article view with custom fonts, themes, and natural macOS speech playback.</dd>
-          <dt>On-Device Translation</dt><dd>Translate pages using Apple's local translation engine.</dd>
-          <dt>Boosts &amp; Dark Mode</dt><dd>Per-site colors, fonts, custom CSS, dark mode, and element hiding (Zap).</dd>
-          <dt>Web Panels &amp; Notes</dt><dd>Dock chat or music apps and per-Space notes along the right edge.</dd>
-        </dl>
+      <article class="chapter" data-chapter="spaces">
+        <h2>A space for every part of the day.</h2>
+        <p>Work, home, the late-night reading pile. Each space keeps its own tabs and its own color, and this page takes on that color too. Switch with the icons at the bottom of the sidebar.</p>
       </article>
-      <article>
-        <h3>Fast &amp; Private</h3>
-        <dl>
-          <dt>Local AI &amp; Agent <kbd>⌘E</kbd></dt><dd>Apple Intelligence, Ollama, or LM Studio — your pages never leave your Mac.</dd>
-          <dt>Password Vault <kbd>⌥⌘K</kbd></dt><dd>AES-GCM encrypted vault with Keychain-backed keys and Touch ID autofill.</dd>
-          <dt>Ad &amp; Tracker Blocker</dt><dd>Built-in blocking, isolated <code>WKContentWorld</code>s, and per-site toggles.</dd>
-          <dt>Zero-Trace Private Mode</dt><dd>Nothing written to history, session, archive, or favicon cache.</dd>
-        </dl>
+      <article class="chapter" data-chapter="split">
+        <h2>Two pages, one window.</h2>
+        <p>Drag a tab onto the page and let go over the right half. Mira opens it beside the page you're on, so you can read one and write in the other.</p>
+      </article>
+      <article class="chapter" data-chapter="palette">
+        <h2>One field for everything.</h2>
+        <p>Addresses, searches and open tabs all go through the command bar. It also does math, converts units and tells you the time in Tokyo. Try <button type="button" class="try" data-try="5 km to mi">5 km to mi</button> or <button type="button" class="try" data-try="time in tokyo">time in tokyo</button>.</p>
+      </article>
+      <article class="chapter" data-chapter="ai">
+        <h2>An assistant that stays on your Mac.</h2>
+        <p>Mira AI reads the page you're on and answers with Apple Intelligence, Ollama or LM Studio, all running locally. Nothing you ask is sent anywhere.</p>
       </article>
     </div>
   </section>
 
-  <section id="privacy" class="privacy">
-    <p class="statement">Your pages, passwords, and AI chats stay on this Mac.</p>
-    <ul class="facts">
-      <li><strong>100% local AI.</strong> Apple Intelligence (macOS 26+), Ollama, or LM Studio — no cloud APIs.</li>
-      <li><strong>Isolated content worlds.</strong> Feature scripts never run inside the page's JavaScript world.</li>
-      <li><strong>Adaptive Dock icon.</strong> Switches automatically between deep blue (dark) and monochrome white (light).</li>
-      <li><strong>Safe downloads.</strong> Automatic macOS quarantine metadata and sanitized filenames.</li>
-    </ul>
-  </section>
-
-  <section class="keys" aria-labelledby="keys-title">
-    <h2 id="keys-title">Fast from the keyboard</h2>
-    <dl class="keylist">
-      <div><dt><kbd>⌘</kbd><kbd>T</kbd></dt><dd>Command bar / new tab</dd></div>
-      <div><dt><kbd>⌘</kbd><kbd>S</kbd></dt><dd>Toggle sidebar</dd></div>
-      <div><dt><kbd>⌘</kbd><kbd>E</kbd></dt><dd>Mira AI chat</dd></div>
-      <div><dt><kbd>⌥</kbd><kbd>⌘</kbd><kbd>E</kbd></dt><dd>Organize tabs with AI</dd></div>
-      <div><dt><kbd>⌃</kbd><kbd>⇧</kbd><kbd>=</kbd></dt><dd>Split view</dd></div>
-      <div><dt><kbd>⇧</kbd><kbd>⌘</kbd><kbd>R</kbd></dt><dd>Reader mode</dd></div>
-      <div><dt><kbd>⌥</kbd><kbd>⌘</kbd><kbd>K</kbd></dt><dd>Password vault</dd></div>
-      <div><dt><kbd>⌘</kbd><kbd>/</kbd></dt><dd>All shortcuts</dd></div>
-    </dl>
-  </section>
-
-  <section id="download" class="download">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="assets/icon-dark.png">
-      <source media="(prefers-color-scheme: light)" srcset="assets/icon-light.png">
-      <img src="assets/icon.png" alt="" width="108" height="108" class="download-icon">
-    </picture>
-    <h2>Build Mira in seconds.</h2>
-    <p>Open source under the MIT License. Requires only macOS 15.4+ and Xcode Command Line Tools.</p>
-    <div class="code-box">
-      <code>git clone https://github.com/unitybtw/mira.git && cd mira && scripts/build-app.sh debug --run</code>
-      <button type="button" class="copy-btn" id="btn-copy-cmd">Copy</button>
+  <section id="more" class="more">
+    <h2>Everything else, briefly.</h2>
+    <div class="more-cols">
+      <dl>
+        <dt>Peek</dt><dd>Shift-click a link and it opens over the page instead of in a new tab.</dd>
+        <dt>Link routing</dt><dd>Links to a site can always land in the space you choose, whichever app you clicked them in.</dd>
+        <dt>Tidy tabs</dt><dd>One shortcut groups today's tabs by topic. One more puts them back.</dd>
+        <dt>Sleeping tabs</dt><dd>Tabs you haven't looked at in a while give their memory back.</dd>
+      </dl>
+      <dl>
+        <dt>Reader and Read Aloud</dt><dd>Articles without the clutter, in your font, read in your Mac's voice.</dd>
+        <dt>Translation</dt><dd>Whole pages translated by Apple's on-device engine.</dd>
+        <dt>Boosts</dt><dd>Recolor a site, change its font, or zap the box you never wanted to see.</dd>
+        <dt>Web panels</dt><dd>Keep a chat or a music player docked along the right edge.</dd>
+      </dl>
+      <dl>
+        <dt>Passwords</dt><dd>An encrypted vault that unlocks with Touch ID and fills sign-in forms.</dd>
+        <dt>Blocking</dt><dd>Ads and trackers are blocked from the start; turn it off per site.</dd>
+        <dt>Private windows</dt><dd>Nothing is written to history, sessions or the icon cache.</dd>
+        <dt>Extensions</dt><dd>Safari web extensions load straight from a folder.</dd>
+      </dl>
     </div>
-    <div class="actions">
-      <a class="button large" href="https://github.com/unitybtw/mira" target="_blank" rel="noopener">View on GitHub</a>
+  </section>
+
+  <section class="promise">
+    <p>Your pages, your passwords and the questions you ask stay on this Mac.</p>
+  </section>
+
+  <section id="build" class="build">
+    <img class="build-icon" src="assets/icon-dark.png" alt="" width="112" height="112">
+    <h2>Build it in a minute.</h2>
+    <p>Mira is MIT-licensed. You need macOS 15.4 or later and the Xcode command line tools, nothing else.</p>
+    <div class="cmd">
+      <code id="build-cmd">git clone https://github.com/unitybtw/mira.git &amp;&amp; cd mira &amp;&amp; scripts/build-app.sh release --run</code>
+      <button type="button" id="copy-cmd">Copy</button>
     </div>
   </section>
 </main>
 
 <footer class="footer">
-  <span>Mira</span>
-  <span><a href="https://github.com/unitybtw/mira" target="_blank" rel="noopener">GitHub</a> &middot; <a href="https://mira-browser.vercel.app">mira-browser.vercel.app</a> &middot; MIT License</span>
+  <span>Mira is open source under the MIT License.</span>
+  <a href="https://github.com/unitybtw/mira" target="_blank" rel="noopener">github.com/unitybtw/mira</a>
 </footer>
-
-<!-- Floating ⌘T Command Palette Modal -->
-<div class="palette-backdrop" id="palette-backdrop" hidden>
-  <div class="palette-modal" role="dialog" aria-modal="true" aria-label="Mira Command Bar">
-    <div class="palette-input-row">
-      <svg class="palette-ico" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg>
-      <input type="text" id="palette-input" autocomplete="off" spellcheck="false" placeholder="Calculate, convert units, check time, or run a command…">
-      <span class="palette-hint-kbd"><kbd>↓</kbd> navigate <kbd>esc</kbd></span>
-    </div>
-    <div class="palette-divider"></div>
-    <div class="palette-list" id="palette-list" role="listbox"></div>
-  </div>
-</div>
-
-<div class="site-toast" id="site-toast" aria-live="polite"></div>
 
 <script src="app.js"></script>
 </body>

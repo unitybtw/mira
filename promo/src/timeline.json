@@ -1,0 +1,48 @@
+{
+ "fps": 30,
+ "total": 1787,
+ "scenes": [
+  {
+   "key": "intro",
+   "start": 0,
+   "len": 225,
+   "vo": 54
+  },
+  {
+   "key": "tabs",
+   "start": 225,
+   "len": 262,
+   "vo": 235
+  },
+  {
+   "key": "spaces",
+   "start": 487,
+   "len": 291,
+   "vo": 497
+  },
+  {
+   "key": "split",
+   "start": 778,
+   "len": 231,
+   "vo": 788
+  },
+  {
+   "key": "palette",
+   "start": 1009,
+   "len": 320,
+   "vo": 1019
+  },
+  {
+   "key": "ai",
+   "start": 1329,
+   "len": 253,
+   "vo": 1339
+  },
+  {
+   "key": "end",
+   "start": 1582,
+   "len": 205,
+   "vo": 1594
+  }
+ ]
+}

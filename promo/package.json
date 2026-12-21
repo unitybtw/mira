@@ -3,7 +3,9 @@
   "private": true,
   "scripts": {
     "studio": "remotion studio",
-    "render": "remotion render MiraWide out/mira-16x9.mp4 && remotion render MiraTall out/mira-9x16.mp4"
+    "render": "remotion render MiraWide out/mira-16x9.mp4 && remotion render MiraTall out/mira-9x16.mp4",
+    "voice": "tts/.venv/bin/python scripts/voice.py af_heart && python3 scripts/timeline.py && tts/.venv/bin/python scripts/film_music.py",
+    "film": "remotion render MiraFilm out/mira-film.mp4 && ffmpeg -y -i out/mira-film.mp4 -c:v copy -af loudnorm=I=-16:TP=-1.5 -c:a aac -b:a 192k out/mira-film-n.mp4 && mv out/mira-film-n.mp4 out/mira-film.mp4"
   },
   "dependencies": {
     "@remotion/cli": "^4.0.550",

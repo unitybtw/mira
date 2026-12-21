@@ -1,3 +1,5 @@
 node_modules/
 out/stills/
 out/check/
+tts/.venv
+tts/models
