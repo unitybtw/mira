@@ -1517,10 +1517,27 @@ private struct MiniPlayer: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            PlayerButton(systemName: media?.isPlaying == true ? "pause.fill" : "play.fill",
-                         help: media?.isPlaying == true ? "Pause" : "Play") { tab.toggleMediaPlaying() }
-            PlayerButton(systemName: tab.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
-                         help: tab.isMuted ? "Unmute" : "Mute") { tab.setMuted(!tab.isMuted) }
+            HStack(spacing: 1) {
+                if isHovered {
+                    PlayerButton(systemName: "gobackward.10", help: "Back 10 seconds") { tab.seekMedia(by: -10) }
+                        .transition(.opacity.combined(with: .scale(scale: 0.85)))
+                }
+                PlayerButton(systemName: media?.isPlaying == true ? "pause.fill" : "play.fill",
+                             help: media?.isPlaying == true ? "Pause" : "Play") { tab.toggleMediaPlaying() }
+                if isHovered {
+                    PlayerButton(systemName: "goforward.10", help: "Forward 10 seconds") { tab.seekMedia(by: 10) }
+                        .transition(.opacity.combined(with: .scale(scale: 0.85)))
+                }
+                if media?.hasAudibleVideo == true || media?.isPictureInPicture == true {
+                    PlayerButton(systemName: media?.isPictureInPicture == true ? "pip.exit" : "pip.enter",
+                                 help: media?.isPictureInPicture == true ? "Exit Picture in Picture" : "Picture in Picture") {
+                        tab.togglePictureInPicture()
+                    }
+                }
+                PlayerButton(systemName: tab.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                             help: tab.isMuted ? "Unmute" : "Mute") { tab.setMuted(!tab.isMuted) }
+            }
+            .animation(BrowserStore.snappy, value: isHovered)
         }
         .padding(.leading, 6)
         .padding(.trailing, 4)
@@ -1551,6 +1568,14 @@ private struct MiniPlayer: View {
         .tooltip("Go to tab")
         .contextMenu {
             Button("Go to Tab") { store.select(tab) }
+            if media?.hasAudibleVideo == true || media?.isPictureInPicture == true {
+                Button(media?.isPictureInPicture == true ? "Exit Picture in Picture" : "Picture in Picture") {
+                    tab.togglePictureInPicture()
+                }
+            }
+            Button("Back 10 Seconds") { tab.seekMedia(by: -10) }
+            Button("Forward 10 Seconds") { tab.seekMedia(by: 10) }
+            Divider()
             Button("Stop and Close") { store.dismissNowPlaying() }
         }
     }

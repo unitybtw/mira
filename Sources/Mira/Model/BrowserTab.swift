@@ -128,6 +128,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         webView.allowsBackForwardNavigationGestures = true
         webView.allowsMagnification = true
         webView.isInspectable = true
+        webView.underPageBackgroundColor = .clear
         if applyBlocker { ContentBlocker.shared.apply(to: webView) }
         MediaCenter.shared.install(on: webView.configuration.userContentController)
         bindWebViewState()
@@ -180,6 +181,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// boşaltılır. Sekmeye bir yerde hâlâ başvuru kalsa bile arka planda çalmaya, ağ ve bellek kullanmaya devam etmez.
     func tearDown() {
         ReadAloud.shared.stop(ifReading: self)
+        PiPController.shared.close(tab: self, pause: true)
+        releasePictureInPictureHolder()
         let webView = webView
         webView.stopLoading()
         webView.pauseAllMediaPlayback { }
@@ -278,18 +281,25 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     private func recomputeMedia() {
         let frames = Array(mediaFrames.values)
+        let primaryFrame = frames.first(where: { $0.hasAudibleVideo }) ?? frames.first(where: { $0.isPlaying }) ?? frames.first
         let newValue: MediaState? = frames.isEmpty ? nil : MediaState(
             isPlaying: frames.contains { $0.isPlaying },
             isAudible: frames.contains { $0.isAudible },
             hasAudibleVideo: frames.contains { $0.hasAudibleVideo },
-            isPictureInPicture: frames.contains { $0.isPictureInPicture },
+            isPictureInPicture: PiPController.shared.isShowing(self) || frames.contains { $0.isPictureInPicture },
+            currentTime: primaryFrame?.currentTime ?? 0,
+            duration: primaryFrame?.duration ?? 0,
             title: frames.lazy.compactMap(\.title).first,
             artist: frames.lazy.compactMap(\.artist).first,
             artworkURL: frames.lazy.compactMap(\.artworkURL).first
         )
+        let wasInPiP = media?.isPictureInPicture ?? false
         if newValue != media {
             media = newValue
             store?.mediaChanged(in: self)
+        }
+        if wasInPiP, newValue?.isPictureInPicture != true {
+            releasePictureInPictureHolder()
         }
     }
 
@@ -304,43 +314,136 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
     }
 
-    /// Sekmeden ayrılırken sesli oynayan videoyu PiP penceresine alır.
+    /// Sekmeden ayrılırken sesli oynayan videoyu Mira'nın kendi yüzen cam PiP penceresine alır.
+    /// Ana çerçevedeki videolarda (YouTube, Twitch, Vimeo…) tam etkileşimli timeline ve butonlar
+    /// içeren özel PiP penceresi açılır; çapraz kökenli iframe videolarında yerel PiP'e düşülür.
     func enterPictureInPicture() {
         let frames = mediaFrames.values.filter { $0.hasAudibleVideo && !$0.isPictureInPicture }
         guard !frames.isEmpty else { return }
+        if frames.contains(where: { $0.frame.isMainFrame }), let store {
+            PiPController.shared.open(tab: self, store: store)
+            return
+        }
         holdInWindowForPictureInPicture()
         for frame in frames {
             MediaCenter.run("enterPiP()", in: frame.frame, of: webView)
         }
     }
 
-    /// Sekme değişince SwiftUI web görünümünü hemen pencereden çıkarıyor; PiP isteği o ana denk gelirse
-    /// WebKit reddediyor ya da videoyu duraklatıyordu ("bazen olmuyor"). Görünüm PiP açılana kadar
-    /// pencerenin görünmeyen bir köşesinde tutulur; sekmeye dönülünce normal yerine geri takılır.
+    /// Sekme değişince SwiftUI web görünümünü pencereden çıkarıyor; WebKit pencereden kopan
+    /// WKWebView'de PiP düğmelerini ve timeline çubuğunu durduruyor.
+    /// Görünüm, ekran dışına (-4000) atılmak yerine pencere içindeki gerçek kart konumunda
+    /// (SwiftUI içeriğinin hemen arkasında) tutulur; böylece PiP'e küçülme ve geri büyüme
+    /// animasyonları ışınlanmadan tam kart konumundan akıcı şekilde oynar ve timeline aktif kalır.
     private func holdInWindowForPictureInPicture() {
-        guard let content = webView.window?.contentView else { return }
-        let size = webView.bounds.size
+        guard let content = webView.window?.contentView ?? NSApp.windows.first(where: { $0.identifier?.rawValue == "MiraMain" })?.contentView else { return }
+        let targetFrame: NSRect
+        if webView.superview != nil, webView.bounds.width > 50, webView.bounds.height > 50 {
+            targetFrame = webView.convert(webView.bounds, to: content)
+        } else {
+            let lead = Theme.sidebarWidth + Theme.cardInset
+            targetFrame = NSRect(
+                x: lead,
+                y: Theme.cardInset,
+                width: max(480, content.bounds.width - lead - Theme.cardInset),
+                height: max(320, content.bounds.height - Theme.cardInset * 2)
+            )
+        }
+        if let existing = pipHolder, webView.superview === existing {
+            existing.frame = targetFrame
+            webView.frame = existing.bounds
+            return
+        }
         pipHolder?.removeFromSuperview()
-        let holder = NSView(frame: NSRect(x: -size.width - 4000, y: 0, width: size.width, height: size.height))
-        content.addSubview(holder, positioned: .below, relativeTo: nil)
+        let holder = NSView(frame: targetFrame)
+        holder.autoresizingMask = [.width, .height]
+        if let bottom = content.subviews.first {
+            content.addSubview(holder, positioned: .below, relativeTo: bottom)
+        } else {
+            content.addSubview(holder)
+        }
         webView.removeFromSuperview()
         webView.translatesAutoresizingMaskIntoConstraints = true
+        webView.autoresizingMask = [.width, .height]
         webView.frame = holder.bounds
         holder.addSubview(webView)
         pipHolder = holder
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self, weak holder] in
+        // 3 saniye içinde PiP gerçekten açılmadıysa (site engellediyse vb.) tutucu serbest bırakılır.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self, weak holder] in
             guard let self, let holder, self.pipHolder === holder else { return }
-            // Bu arada sekmeye dönüldüyse görünüm zaten yeni yerine taşınmıştır.
-            if self.webView.superview === holder { self.webView.removeFromSuperview() }
-            holder.removeFromSuperview()
-            self.pipHolder = nil
+            guard self.media?.isPictureInPicture != true else { return }
+            self.releasePictureInPictureHolder()
         }
     }
 
-    /// Sekmeye dönünce Mira'nın açtığı PiP'i kapatır; video sayfadaki yerine döner.
+    func releasePictureInPictureHolder() {
+        guard let holder = pipHolder else { return }
+        if webView.superview === holder { webView.removeFromSuperview() }
+        holder.removeFromSuperview()
+        pipHolder = nil
+    }
+
+    /// Sekmeye dönünce Mira'nın açtığı PiP'i kapatır; video sayfadaki yerine anında oturur.
     func exitAutoPictureInPicture() {
-        for frame in mediaFrames.values where frame.isPictureInPicture {
-            MediaCenter.run("exitPiP()", in: frame.frame, of: webView)
+        if PiPController.shared.isShowing(self) {
+            PiPController.shared.close(tab: self, pause: false)
+            return
+        }
+        let hasPiP = mediaFrames.values.contains { $0.isPictureInPicture }
+        guard hasPiP else {
+            if let holder = pipHolder, webView.superview !== holder { releasePictureInPictureHolder() }
+            return
+        }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            for frame in self.mediaFrames.values where frame.isPictureInPicture {
+                MediaCenter.run("exitPiP()", in: frame.frame, of: self.webView)
+            }
+            if let holder = self.pipHolder, self.webView.superview !== holder {
+                holder.removeFromSuperview()
+                self.pipHolder = nil
+            }
+        }
+    }
+
+    /// Mini oynatıcıdaki PiP düğmesi: videoyu Mira PiP penceresine alır veya kapatır.
+    func togglePictureInPicture() {
+        if PiPController.shared.isShowing(self) {
+            PiPController.shared.close(tab: self, pause: false)
+            return
+        }
+        if let store, mediaFrames.values.contains(where: { $0.frame.isMainFrame && ($0.hasAudibleVideo || $0.hasMedia) }) {
+            PiPController.shared.open(tab: self, store: store)
+            return
+        }
+        if media?.isPictureInPicture == true {
+            for frame in mediaFrames.values where frame.isPictureInPicture {
+                MediaCenter.run("exitPiP()", in: frame.frame, of: webView)
+            }
+        } else {
+            enterPictureInPicture()
+        }
+    }
+
+    /// Medyayı verilen saniye kadar ileri/geri sarar.
+    func seekMedia(by seconds: Double) {
+        if mediaFrames.isEmpty {
+            MediaCenter.run("seek(\(seconds))", in: nil, of: webView)
+            return
+        }
+        for frame in mediaFrames.values {
+            MediaCenter.run("seek(\(seconds))", in: frame.frame, of: webView)
+        }
+    }
+
+    /// Medyayı doğrudan belirli bir saniyeye (timeline sürükleme) atlatır.
+    func seekMedia(to seconds: Double) {
+        if mediaFrames.isEmpty {
+            MediaCenter.run("seekTo(\(seconds))", in: nil, of: webView)
+            return
+        }
+        for frame in mediaFrames.values {
+            MediaCenter.run("seekTo(\(seconds))", in: frame.frame, of: webView)
         }
     }
 

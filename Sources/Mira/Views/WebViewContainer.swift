@@ -2,17 +2,79 @@ import SwiftUI
 import WebKit
 
 /// Seçili sekmenin WKWebView'ini gösterir; sekme değişince görünümü değiştirir.
+/// Sekme o sırada Mira'nın yüzen PiP penceresindeyse WebView'i geri çekip çakıştırmaz,
+/// bunun yerine akıcı bir Liquid Glass yer tutucu gösterir.
 struct WebViewContainer: View {
     @ObservedObject var tab: BrowserTab
+    @ObservedObject private var pip = PiPController.shared
     let theme: SpaceTheme
     let shouldFocus: Bool
 
     var body: some View {
-        WebViewRepresentable(webView: tab.webView, shouldFocus: shouldFocus)
-            .overlay(alignment: .top) {
-                LoadingBar(progress: tab.progress, isLoading: tab.isLoading, theme: theme)
-                    .padding(.horizontal, Theme.cardRadius * 0.6)
+        ZStack {
+            if pip.isShowing(tab) {
+                PiPTabPlaceholder(tab: tab, theme: theme)
+                    .transition(.opacity.combined(with: .scale(scale: 0.985)))
+            } else {
+                WebViewRepresentable(
+                    webView: tab.webView,
+                    shouldFocus: shouldFocus,
+                    isOwnedByPiP: pip.isShowing(tab),
+                    isReturningFromPiP: pip.isReturning(tab)
+                )
+                    .overlay(alignment: .top) {
+                        LoadingBar(progress: tab.progress, isLoading: tab.isLoading, theme: theme)
+                            .padding(.horizontal, Theme.cardRadius * 0.6)
+                    }
             }
+        }
+        .animation(BrowserStore.spring, value: pip.isShowing(tab))
+    }
+}
+
+/// Video yüzen PiP penceresindeyken sekmenin içinde gösterilen sakin cam kart.
+private struct PiPTabPlaceholder: View {
+    @ObservedObject var tab: BrowserTab
+    let theme: SpaceTheme
+
+    var body: some View {
+        ZStack {
+            ThemeBackground(theme: theme)
+            Rectangle().fill(theme.isLight ? Color.white.opacity(0.45) : Color.black.opacity(0.32))
+
+            VStack(spacing: 14) {
+                ZStack {
+                    Circle()
+                        .fill(theme.accent.opacity(0.16))
+                        .frame(width: 60, height: 60)
+                    Image(systemName: "pip.fill")
+                        .font(.system(size: 24, weight: .semibold))
+                        .foregroundStyle(theme.accent)
+                }
+                .glassBackground(cornerRadius: 30, tint: theme.accent.opacity(Theme.usesGlass ? 0.14 : 0))
+                .frame(width: 60, height: 60)
+
+                VStack(spacing: 4) {
+                    Text("Playing in Picture in Picture")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(theme.foreground)
+                    Text(tab.media?.title ?? tab.title)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(theme.foreground.opacity(0.68))
+                        .lineLimit(1)
+                        .frame(maxWidth: 360)
+                }
+
+                GlassActionButton(title: "Return Video Here", systemImage: "pip.exit", prominent: true, tint: theme.accent) {
+                    PiPController.shared.close(tab: tab, pause: false)
+                }
+                .padding(.top, 2)
+            }
+            .padding(.horizontal, 28)
+            .padding(.vertical, 24)
+            .glassBackground(cornerRadius: 20, tint: theme.accent.opacity(Theme.usesGlass ? 0.06 : 0))
+        }
+        .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
     }
 }
 
@@ -40,6 +102,8 @@ private struct LoadingBar: View {
 private struct WebViewRepresentable: NSViewRepresentable {
     let webView: WKWebView
     let shouldFocus: Bool
+    let isOwnedByPiP: Bool
+    let isReturningFromPiP: Bool
 
     func makeNSView(context: Context) -> NSView {
         let container = NSView()
@@ -47,19 +111,19 @@ private struct WebViewRepresentable: NSViewRepresentable {
         container.layer?.cornerRadius = Theme.cardRadius
         container.layer?.cornerCurve = .continuous
         container.layer?.masksToBounds = true
-        attach(webView, to: container)
+        if !isOwnedByPiP {
+            attach(webView, to: container)
+        }
         return container
     }
 
     func updateNSView(_ container: NSView, context: Context) {
+        guard !isOwnedByPiP else { return }
         if webView.superview !== container {
             container.subviews.forEach { $0.removeFromSuperview() }
             attach(webView, to: container)
-            // Sekme değişiminde kısa bir yumuşak geçiş.
-            webView.alphaValue = 0.6
-            NSAnimationContext.runAnimationGroup { animation in
-                animation.duration = 0.18
-                webView.animator().alphaValue = 1
+            if !isReturningFromPiP, webView.alphaValue < 1 {
+                webView.alphaValue = 1
             }
         }
         guard shouldFocus else { return }
