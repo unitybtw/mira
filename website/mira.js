@@ -1,246 +1,11 @@
+/* Sayfadaki çalışan Mira penceresi (kenar çubuğu, sayfa kartı, ⌘T, Mira AI). */
 (() => {
   "use strict";
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
-  const prefersReduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
   const esc = (s) =>
     String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-
-  let motionPaused = prefersReduced();
-  let heroVisible = true;
-  let rafId = null;
-
-  /* ========================================================================
-     1. OPTIMIZED 3D DAYLIGHT MIRA PLANET SILHOUETTE
-     Pauses rAF automatically when hero leaves viewport or tab is hidden.
-     ======================================================================== */
-
-  const planetCanvas = $("#planet-canvas");
-  const ctx = planetCanvas.getContext("2d");
-
-  const SPACE_RGB = {
-    work: { r: 104, g: 112, b: 196 },
-    personal: { r: 190, g: 116, b: 54 },
-    reading: { r: 46, g: 132, b: 98 },
-  };
-  let targetRGB = { ...SPACE_RGB.work };
-  let curRGB = { ...SPACE_RGB.work };
-
-  const dust = Array.from({ length: 96 }, (_, i) => ({
-    angle: (i / 96) * Math.PI * 2 + (i % 5) * 0.17,
-    radiusMul: 1.4 + ((i * 41) % 100) / 220,
-    speed: 0.0009 + ((i * 17) % 9) * 0.00014,
-    size: 0.85 + ((i * 11) % 7) * 0.13,
-    alpha: 0.15 + ((i * 19) % 8) * 0.028,
-  }));
-
-  let w = 0, h = 0, px = 0, py = 0, spx = 0, spy = 0;
-
-  function resizePlanet() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const rect = planetCanvas.getBoundingClientRect();
-    w = rect.width;
-    h = rect.height;
-    planetCanvas.width = Math.round(w * dpr);
-    planetCanvas.height = Math.round(h * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    renderPlanet(performance.now());
-  }
-
-  window.addEventListener("pointermove", (e) => {
-    if (!heroVisible) return;
-    px = (e.clientX / window.innerWidth - 0.5) * 2;
-    py = (e.clientY / window.innerHeight - 0.5) * 2;
-  }, { passive: true });
-
-  function drawStar(x, y, r, rgb) {
-    ctx.save();
-    ctx.translate(x, y);
-    const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 2.5);
-    halo.addColorStop(0, `rgba(${rgb}, 0.18)`);
-    halo.addColorStop(1, "rgba(247, 248, 250, 0)");
-    ctx.fillStyle = halo;
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 2.5, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = "rgba(15, 23, 42, 0.28)";
-    ctx.beginPath();
-    const inner = r * 0.22;
-    for (let i = 0; i < 8; i++) {
-      const a = (i * Math.PI) / 4;
-      const d = i % 2 === 0 ? r : inner;
-      if (i === 0) ctx.moveTo(Math.cos(a) * d, Math.sin(a) * d);
-      else ctx.lineTo(Math.cos(a) * d, Math.sin(a) * d);
-    }
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-  }
-
-  function renderPlanet(time) {
-    if (!w || !h) return;
-    curRGB.r += (targetRGB.r - curRGB.r) * 0.05;
-    curRGB.g += (targetRGB.g - curRGB.g) * 0.05;
-    curRGB.b += (targetRGB.b - curRGB.b) * 0.05;
-    spx += (px - spx) * 0.045;
-    spy += (py - spy) * 0.045;
-
-    const rgb = `${Math.round(curRGB.r)}, ${Math.round(curRGB.g)}, ${Math.round(curRGB.b)}`;
-    ctx.clearRect(0, 0, w, h);
-
-    const scrollRatio = Math.min(1, window.scrollY / Math.max(1, h * 0.85));
-    const sceneAlpha = Math.max(0.06, 1 - scrollRatio * 0.82);
-
-    const cx = w * 0.5 + spx * 18;
-    const cy = h * 0.49 + spy * 11 - scrollRatio * 68;
-    const R = Math.min(w * 0.23, h * 0.29, 210);
-
-    ctx.save();
-    ctx.globalAlpha = sceneAlpha;
-
-    const mist = ctx.createRadialGradient(cx + R * 0.24, cy - R * 0.3, R * 0.2, cx, cy, R * 2.35);
-    mist.addColorStop(0, `rgba(${rgb}, 0.085)`);
-    mist.addColorStop(0.55, "rgba(216, 224, 238, 0.25)");
-    mist.addColorStop(1, "rgba(247, 248, 250, 0)");
-    ctx.fillStyle = mist;
-    ctx.beginPath();
-    ctx.arc(cx, cy, R * 2.35, 0, Math.PI * 2);
-    ctx.fill();
-
-    const tilt = -0.34 + spx * 0.04;
-    const pitch = 0.28 + spy * 0.04;
-
-    const drawRingHalf = (front) => {
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(tilt);
-
-      const ribbons = [
-        { rx: R * 1.66, lw: 15, a: front ? 0.11 : 0.04 },
-        { rx: R * 1.56, lw: 2.5, a: front ? 0.24 : 0.08 },
-        { rx: R * 1.44, lw: 1.0, a: front ? 0.15 : 0.05 },
-      ];
-      for (const rib of ribbons) {
-        const ry = rib.rx * pitch;
-        ctx.beginPath();
-        if (front) ctx.ellipse(0, 0, rib.rx, ry, 0, 0, Math.PI);
-        else ctx.ellipse(0, 0, rib.rx, ry, 0, Math.PI, Math.PI * 2);
-
-        const g = ctx.createLinearGradient(-rib.rx, 0, rib.rx, 0);
-        g.addColorStop(0, `rgba(15, 23, 42, ${rib.a * 0.15})`);
-        g.addColorStop(0.45, `rgba(15, 23, 42, ${rib.a})`);
-        g.addColorStop(0.75, `rgba(${rgb}, ${rib.a * 1.05})`);
-        g.addColorStop(1, `rgba(15, 23, 42, ${rib.a * 0.15})`);
-        ctx.strokeStyle = g;
-        ctx.lineWidth = rib.lw;
-        ctx.lineCap = "round";
-        ctx.stroke();
-      }
-
-      for (const d of dust) {
-        if (!motionPaused) d.angle += d.speed;
-        const s = Math.sin(d.angle);
-        if ((front && s < 0) || (!front && s >= 0)) continue;
-        ctx.fillStyle = `rgba(15, 23, 42, ${(d.alpha * (front ? 1 : 0.35)).toFixed(3)})`;
-        ctx.beginPath();
-        ctx.arc(Math.cos(d.angle) * R * d.radiusMul, s * R * d.radiusMul * pitch, d.size, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    };
-
-    drawRingHalf(false);
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, cy, R, 0, Math.PI * 2);
-    const sphereGrad = ctx.createRadialGradient(cx - R * 0.34, cy - R * 0.36, R * 0.08, cx + R * 0.12, cy + R * 0.16, R * 1.15);
-    sphereGrad.addColorStop(0, "#FFFFFF");
-    sphereGrad.addColorStop(0.52, "#EBEEF5");
-    sphereGrad.addColorStop(0.86, "#D8DFEC");
-    sphereGrad.addColorStop(1, "#C5D0E2");
-    ctx.fillStyle = sphereGrad;
-    ctx.fill();
-
-    const rimGrad = ctx.createLinearGradient(cx - R, cy - R, cx + R, cy + R);
-    rimGrad.addColorStop(0, "rgba(255, 255, 255, 0.95)");
-    rimGrad.addColorStop(0.5, `rgba(${rgb}, 0.16)`);
-    rimGrad.addColorStop(1, "rgba(15, 23, 42, 0.12)");
-    ctx.strokeStyle = rimGrad;
-    ctx.lineWidth = 1.4;
-    ctx.stroke();
-
-    ctx.clip();
-    const rot = motionPaused ? 0.45 : time * 0.00016;
-    ctx.strokeStyle = "rgba(15, 23, 42, 0.045)";
-    ctx.lineWidth = 1;
-    for (let m = 0; m < 3; m++) {
-      const rx = Math.max(2, Math.abs(Math.cos(rot + (m * Math.PI) / 3)) * R);
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, rx, R, -0.22, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    ctx.save();
-    ctx.translate(cx, cy + R * 0.06);
-    ctx.rotate(tilt);
-    ctx.beginPath();
-    ctx.ellipse(0, 0, R * 1.56, R * 1.56 * pitch, 0, 0.08, Math.PI - 0.08);
-    ctx.strokeStyle = "rgba(15, 23, 42, 0.055)";
-    ctx.lineWidth = 12;
-    ctx.stroke();
-    ctx.restore();
-    ctx.restore();
-
-    drawRingHalf(true);
-
-    const bob = motionPaused ? 0 : Math.sin(time * 0.0016) * 4.5;
-    drawStar(cx + R * 1.12 + spx * 8, cy - R * 0.88 + bob + spy * 6, 15, rgb);
-    ctx.restore();
-  }
-
-  function startLoop() {
-    if (rafId !== null || document.hidden || !heroVisible) return;
-    const tick = (t) => {
-      if (document.hidden || !heroVisible) {
-        rafId = null;
-        return;
-      }
-      renderPlanet(t);
-      rafId = requestAnimationFrame(tick);
-    };
-    rafId = requestAnimationFrame(tick);
-  }
-
-  function stopLoop() {
-    if (rafId !== null) {
-      cancelAnimationFrame(rafId);
-      rafId = null;
-    }
-  }
-
-  if ("IntersectionObserver" in window) {
-    new IntersectionObserver(
-      (entries) => {
-        heroVisible = entries[0].isIntersecting;
-        if (heroVisible) startLoop();
-        else stopLoop();
-      },
-      { threshold: 0 }
-    ).observe($("#top"));
-  }
-
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) stopLoop();
-    else startLoop();
-  });
-
-  /* ========================================================================
-     2. 1:1 AUTHENTIC MIRA BROWSER REPLICA ENGINE
-     ======================================================================== */
 
   const SPACES = {
     work: {
@@ -409,11 +174,9 @@
     bookmarks: new Set(["github", "swift"]),
     history: ["github"],
     historyIdx: 0,
-    realCapture: false,
     aiMessages: [],
   };
 
-  const miraShell = $("#mira-shell");
   const miraWin = $("#mira-window");
   const spaceScroll = $("#m-space-scroll");
   const hostEl = $("#m-host");
@@ -553,8 +316,6 @@
     const current = activeTabID();
     const theme = state.themeOverride || sp.theme;
 
-    document.documentElement.dataset.space = state.space;
-    targetRGB = { ...SPACE_RGB[state.space] };
     miraWin.dataset.theme = theme;
     miraWin.dataset.sidebar = state.sidebarOpen ? "open" : "closed";
     miraWin.dataset.library = String(state.libraryOpen);
@@ -587,8 +348,6 @@
     paneSecondaryBody.innerHTML = TABS[state.secondaryTab].render(state.readerTabs.has(state.secondaryTab));
 
     if (state.aiOpen) renderAI();
-    miraShell.classList.toggle("is-real", state.realCapture);
-    $("#real-capture").setAttribute("aria-hidden", String(!state.realCapture));
   }
 
   /* --- Exact Liquid Glass Command Palette Logic (CommandPalette.swift) --- */
@@ -733,8 +492,6 @@
     state.primaryTab = SPACES[id].splitPair[0];
     state.secondaryTab = SPACES[id].splitPair[1];
     state.focusedPane = "primary";
-    state.realCapture = false;
-    syncRealCaptureBtn();
     renderMira();
   }
 
@@ -919,138 +676,5 @@
     if (fn) fn();
   });
 
-  /* Real macOS Screenshot Toggle */
-  const realBtn = $("#toggle-real-capture");
-  function syncRealCaptureBtn() {
-    realBtn.setAttribute("aria-pressed", String(state.realCapture));
-    realBtn.textContent = state.realCapture ? "Back to interactive Mira" : "Compare with real macOS screenshot";
-  }
-  realBtn.addEventListener("click", () => {
-    state.realCapture = !state.realCapture;
-    syncRealCaptureBtn();
-    renderMira();
-  });
-
-  /* ========================================================================
-     3. SCROLL-STORY CHOREOGRAPHY (Beats morph the real Mira replica smoothly)
-     ======================================================================== */
-
-  const beats = $$(".beat");
-  let activeBeat = "spaces";
-
-  function applyBeat(name) {
-    if (activeBeat === name) return;
-    activeBeat = name;
-    beats.forEach((b) => b.classList.toggle("is-active", b.dataset.beat === name));
-
-    if (state.realCapture) {
-      state.realCapture = false;
-      syncRealCaptureBtn();
-    }
-
-    if (name === "spaces") {
-      state.split = false;
-      state.aiOpen = false;
-      state.paletteOpen = false;
-      state.sidebarOpen = true;
-    } else if (name === "split") {
-      state.split = true;
-      state.aiOpen = false;
-      state.paletteOpen = false;
-      state.primaryTab = "github";
-      state.secondaryTab = "swift";
-    } else if (name === "command") {
-      state.split = true;
-      state.aiOpen = false;
-      state.paletteOpen = true;
-      state.paletteExpanded = false;
-      palInput.value = "";
-      renderPalette();
-    } else if (name === "ai") {
-      state.split = false;
-      state.paletteOpen = false;
-      state.aiOpen = true;
-      state.primaryTab = "github";
-    }
-    renderMira();
-  }
-
-  if ("IntersectionObserver" in window) {
-    const beatIO = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) {
-          if (e.isIntersecting) applyBeat(e.target.dataset.beat);
-        }
-      },
-      { rootMargin: "-36% 0px -44% 0px", threshold: 0 }
-    );
-    beats.forEach((b) => beatIO.observe(b));
-  }
-
-  beats.forEach((b) => {
-    b.addEventListener("click", (e) => {
-      if (e.target.closest("button")) return;
-      applyBeat(b.dataset.beat);
-    });
-    b.addEventListener("keydown", (e) => {
-      if ((e.key === "Enter" || e.key === " ") && e.target === b) {
-        e.preventDefault();
-        applyBeat(b.dataset.beat);
-      }
-    });
-  });
-
-  /* ========================================================================
-     4. HEADER SCROLL, COPY COMMAND & MOTION CONTROL
-     ======================================================================== */
-
-  const header = $("#site-header");
-  let scrollTick = false;
-  window.addEventListener("scroll", () => {
-    if (!scrollTick) {
-      scrollTick = true;
-      requestAnimationFrame(() => {
-        scrollTick = false;
-        header.classList.toggle("is-scrolled", window.scrollY > 24);
-        if (heroVisible && motionPaused) renderPlanet(performance.now());
-      });
-    }
-  }, { passive: true });
-
-  const copyBtn = $("#copy-cmd");
-  const copyStatus = $("#copy-status");
-  let copyTimer = null;
-  copyBtn.addEventListener("click", () => {
-    navigator.clipboard?.writeText($("#build-cmd").textContent.trim());
-    copyBtn.classList.add("is-copied");
-    copyBtn.textContent = "Copied";
-    copyStatus.textContent = "Build command copied to clipboard.";
-    clearTimeout(copyTimer);
-    copyTimer = setTimeout(() => {
-      copyBtn.classList.remove("is-copied");
-      copyBtn.textContent = "Copy command";
-    }, 1800);
-  });
-
-  const motionBtn = $("#motion-btn");
-  function syncMotionBtn() {
-    motionBtn.textContent = motionPaused ? "Resume motion" : "Pause motion";
-  }
-  motionBtn.addEventListener("click", () => {
-    motionPaused = !motionPaused;
-    syncMotionBtn();
-    renderPlanet(performance.now());
-  });
-
-  let resizeTimer = null;
-  window.addEventListener("resize", () => {
-    clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(resizePlanet, 90);
-  });
-
-  /* Boot */
   renderMira();
-  resizePlanet();
-  syncMotionBtn();
-  startLoop();
 })();
