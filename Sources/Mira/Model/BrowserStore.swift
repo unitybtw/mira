@@ -118,25 +118,30 @@ final class BrowserStore: ObservableObject {
     var pinnedTabs: [BrowserTab] {
         currentFolders.flatMap { tabs(in: $0) } + loosePinnedTabs
     }
-    var currentFolders: [TabFolder] { folders.filter { $0.spaceID == currentSpaceID } }
-    var loosePinnedTabs: [BrowserTab] {
-        let folderIDs = Set(currentFolders.map(\.id))
+    var currentFolders: [TabFolder] { folders(in: currentSpaceID) }
+    func folders(in spaceID: UUID) -> [TabFolder] { folders.filter { $0.spaceID == spaceID } }
+    var loosePinnedTabs: [BrowserTab] { loosePinnedTabs(in: currentSpaceID) }
+    func loosePinnedTabs(in spaceID: UUID) -> [BrowserTab] {
+        let folderIDs = Set(folders(in: spaceID).map(\.id))
         return tabs.filter {
-            !$0.isFavorite && $0.isPinned && $0.spaceID == currentSpaceID && !($0.folderID.map(folderIDs.contains) ?? false)
+            !$0.isFavorite && $0.isPinned && $0.spaceID == spaceID && !($0.folderID.map(folderIDs.contains) ?? false)
         }
     }
     func tabs(in folder: TabFolder) -> [BrowserTab] {
         tabs.filter { !$0.isFavorite && $0.isPinned && $0.folderID == folder.id && $0.spaceID == folder.spaceID }
     }
-    var todayTabs: [BrowserTab] { tabs.filter { !$0.isFavorite && !$0.isPinned && $0.spaceID == currentSpaceID } }
-    var currentGroups: [TabGroup] { groups.filter { $0.spaceID == currentSpaceID } }
+    var todayTabs: [BrowserTab] { todayTabs(in: currentSpaceID) }
+    func todayTabs(in spaceID: UUID) -> [BrowserTab] { tabs.filter { !$0.isFavorite && !$0.isPinned && $0.spaceID == spaceID } }
+    var currentGroups: [TabGroup] { groups(in: currentSpaceID) }
+    func groups(in spaceID: UUID) -> [TabGroup] { groups.filter { $0.spaceID == spaceID } }
     func tabs(in group: TabGroup) -> [BrowserTab] {
         tabs.filter { !$0.isFavorite && !$0.isPinned && $0.groupID == group.id && $0.spaceID == group.spaceID }
     }
-    var ungroupedTodayTabs: [BrowserTab] {
-        let groupIDs = Set(currentGroups.map(\.id))
+    var ungroupedTodayTabs: [BrowserTab] { ungroupedTodayTabs(in: currentSpaceID) }
+    func ungroupedTodayTabs(in spaceID: UUID) -> [BrowserTab] {
+        let groupIDs = Set(groups(in: spaceID).map(\.id))
         return tabs.filter {
-            !$0.isFavorite && !$0.isPinned && $0.spaceID == currentSpaceID && !($0.groupID.map(groupIDs.contains) ?? false)
+            !$0.isFavorite && !$0.isPinned && $0.spaceID == spaceID && !($0.groupID.map(groupIDs.contains) ?? false)
         }
     }
     /// Seçili sekme bir bölünmüş görünümün parçasıysa ve her iki bölme de mevcut alanda geçerliyse o ikili.

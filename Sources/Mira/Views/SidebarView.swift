@@ -44,7 +44,7 @@ struct SidebarView: View {
                             }
 
                             ZStack(alignment: .top) {
-                                SpaceTabsView(selection: selection)
+                                SpaceTabsView(spaceID: store.currentSpaceID, selection: selection)
                                     .id(store.currentSpaceID)
                                     .transition(.asymmetric(
                                         insertion: .move(edge: store.spaceTransitionEdge).combined(with: .opacity),
@@ -433,19 +433,21 @@ private struct FavoriteTile: View {
 // MARK: - Alan sekmeleri
 
 private struct SpaceTabsView: View {
+    /// Çizilen alan sabittir: geçerli alandan okunsaydı, kayıp giden eski liste yeni alanın sekmelerini gösterirdi.
+    let spaceID: UUID
     let selection: Namespace.ID
     @EnvironmentObject private var store: BrowserStore
 
     var body: some View {
         let theme = store.theme
-        let today = store.todayTabs
+        let today = store.todayTabs(in: spaceID)
         ScrollView {
             VStack(alignment: .leading, spacing: 2) {
-                SpaceHeader(space: store.currentSpace)
+                SpaceHeader(space: store.spaces.first { $0.id == spaceID } ?? store.currentSpace)
                     .padding(.horizontal, 10)
                     .padding(.bottom, 2)
 
-                ForEach(store.currentFolders) { folder in
+                ForEach(store.folders(in: spaceID)) { folder in
                     FolderRow(folder: folder)
                     let inside = store.tabs(in: folder)
                     let visible = folder.isExpanded ? inside : inside.filter { $0.id == store.selectedID }
@@ -460,26 +462,26 @@ private struct SpaceTabsView: View {
                     }
                 }
 
-                ForEach(RowItem.rows(for: store.loosePinnedTabs, split: store.split)) { item in
+                ForEach(RowItem.rows(for: store.loosePinnedTabs(in: spaceID), split: store.split)) { item in
                     rowView(item)
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
 
                 TodayDivider(
                     tabCount: today.count,
-                    spaceID: store.currentSpaceID,
+                    spaceID: spaceID,
                     theme: theme,
                     organize: { TabOrganizer.shared.organize(in: store) },
                     clear: { store.clearTodayTabs() }
                 )
                 .sidebarZone(.pin)
 
-                OrganizerStatusBanner(spaceID: store.currentSpaceID)
+                OrganizerStatusBanner(spaceID: spaceID)
 
                 NewTabRow()
                     .sidebarZone(.unpin)
 
-                ForEach(store.currentGroups) { group in
+                ForEach(store.groups(in: spaceID)) { group in
                     TabGroupRow(group: group)
                         .transition(.asymmetric(
                             insertion: .move(edge: .top).combined(with: .opacity),
@@ -504,7 +506,7 @@ private struct SpaceTabsView: View {
                     }
                 }
 
-                ForEach(RowItem.rows(for: store.ungroupedTodayTabs, split: store.split)) { item in
+                ForEach(RowItem.rows(for: store.ungroupedTodayTabs(in: spaceID), split: store.split)) { item in
                     rowView(item)
                         .transition(.asymmetric(
                             insertion: .move(edge: .top).combined(with: .opacity),
