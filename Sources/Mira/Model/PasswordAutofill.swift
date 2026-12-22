@@ -56,24 +56,37 @@ final class PasswordAutofill: NSObject {
                                         in: frame, in: Self.world, completionHandler: nil)
 
         case "menu":
-            showMenu(host: host, isNew: body["isNew"] as? Bool ?? false, frame: frame, webView: webView)
+            // Menü, kullanıcının tıkladığı anahtar düğmesinin hemen altında açılır; yer kasa açılmadan alınır.
+            guard let window = webView.window else { return }
+            let point = webView.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+            let isNew = body["isNew"] as? Bool ?? false
+            Task { @MainActor [weak webView] in
+                await PasswordVault.shared.loadInBackground()
+                guard let webView, webView.window != nil else { return }
+                self.showMenu(host: host, isNew: isNew, at: point, frame: frame, webView: webView)
+            }
 
         case "submit":
             guard let password = body["password"] as? String, !password.isEmpty else { return }
             let username = (body["username"] as? String ?? "").trimmingCharacters(in: .whitespaces)
-            capture(host: host, username: username, password: password, webView: webView)
+            Task { @MainActor [weak webView] in
+                guard let webView else { return }
+                await self.capture(host: host, username: username, password: password, webView: webView)
+            }
 
         default:
             break
         }
     }
 
-    private func capture(host: String, username: String, password: String, webView: WKWebView) {
+    private func capture(host: String, username: String, password: String, webView: WKWebView) async {
         let vault = PasswordVault.shared
         guard vault.offersToSave, !vault.isNeverSaved(host), let tab = tab(for: webView), !tab.isPrivate else { return }
         // Aynı gönderim birkaç olaydan (tıklama, Enter, submit) gelebilir.
         if let last = lastSubmit, last.host == host, last.password == password, Date().timeIntervalSince(last.date) < 5 { return }
         lastSubmit = (host, password, Date())
+        // Anahtar Zinciri arka planda okunur; kasa açılamazsa kaydetme önerilmez.
+        guard await vault.loadInBackground() else { return }
         let kind = vault.kind(host: host, username: username, password: password)
         guard kind != .same else { return }
         withAnimation(.spring(response: 0.4, dampingFraction: 0.84)) {
@@ -84,7 +97,7 @@ final class PasswordAutofill: NSObject {
 
     // MARK: Menü
 
-    private func showMenu(host: String, isNew: Bool, frame: WKFrameInfo, webView: WKWebView) {
+    private func showMenu(host: String, isNew: Bool, at point: NSPoint, frame: WKFrameInfo, webView: WKWebView) {
         let menu = NSMenu()
         menu.autoenablesItems = false
         let matches = PasswordVault.shared.matches(for: host)
@@ -94,14 +107,14 @@ final class PasswordAutofill: NSObject {
             header.isEnabled = false
             menu.addItem(header)
             for credential in matches.prefix(8) {
-                let item = MenuAction(title: credential.username.isEmpty ? "(no username)" : credential.username) { [weak self, weak webView] in
+                // Şifre aynı sitenin başka bir adresinde kaydedildiyse o adres de yazılır.
+                let name = credential.username.isEmpty ? "(no username)" : credential.username
+                let isSameHost = credential.host == PasswordVault.normalize(host)
+                let item = MenuAction(title: isSameHost ? name : "\(name) (\(credential.host))") { [weak self, weak webView] in
                     guard let webView else { return }
                     self?.fill(credential, frame: frame, webView: webView)
                 }
                 item.image = NSImage(systemSymbolName: "key.fill", accessibilityDescription: nil)
-                if credential.host != PasswordVault.normalize(host) {
-                    item.toolTip = credential.host
-                }
                 menu.addItem(item)
             }
         }
@@ -119,9 +132,6 @@ final class PasswordAutofill: NSObject {
         menu.addItem(.separator())
         menu.addItem(MenuAction(title: "Manage Passwords…") { PasswordAutofill.openSettings() })
 
-        // Menü, kullanıcının tıkladığı anahtar düğmesinin hemen altında açılır.
-        guard let window = webView.window else { return }
-        let point = webView.convert(window.mouseLocationOutsideOfEventStream, from: nil)
         menu.popUp(positioning: nil, at: NSPoint(x: point.x - 10, y: point.y + (webView.isFlipped ? 14 : -14)), in: webView)
     }
 

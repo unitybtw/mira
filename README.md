@@ -65,7 +65,7 @@
 - **Built-in Ad & Tracker Blocker** — Blocks ~140 ad domains and ~70 tracker domains, hides cookie banners (optional), and skips YouTube ads, with per-site toggles.
 - **Private Windows (`⇧⌘N`)** — Ephemeral non-persistent data store; nothing is written to history, session, archive, or favicon cache.
 - **Site Info Panel** — TLS security info, camera/microphone/location/screen-share permissions, per-site JavaScript and blocker toggles, zoom level, and site data clearing.
-- **Password Vault (`⌥⌘K`)** — AES-GCM encrypted local vault with the key stored in Keychain, Touch ID autofill, strong password generator, and CSV import (Apple Passwords / Chrome / Safari).
+- **Password Vault (`⌥⌘K`)** — AES-GCM encrypted local vault with the key stored in Keychain, Touch ID autofill, strong password generator, and CSV import (Apple Passwords / Chrome / Safari). Passwords are matched with macOS's public suffix list, so shops or pages that only share a host (such as `*.myshopify.com`) never see each other's.
 - **Isolated Content Worlds** — Feature scripts (styles, reader, agent, blocker, translator, media, passwords) run in dedicated `WKContentWorld`s, separate from `.page`.
 - **Safe Downloads (`⇧⌘J`)** — Pause, resume and retry with time left, automatic macOS quarantine metadata, and sanitized filenames.
 - **Links Without Trackers** — Copied and shared links drop `utm_…`, `fbclid` and similar parts (optional).

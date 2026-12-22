@@ -71,16 +71,18 @@ final class PasswordVault: ObservableObject {
         return open(with: Self.loadOrCreateKey())
     }
 
-    private var isLoading = false
+    private var loading: Task<SymmetricKey?, Never>?
 
-    /// Ayarlar için: anahtar arka planda okunur. Anahtar Zinciri izin sorarsa ana iş parçacığı beklemez, arayüz donmaz.
-    func loadInBackground() async {
-        guard !isLoaded, !isLoading else { return }
-        isLoading = true
-        defer { isLoading = false }
-        let key = await Task.detached(priority: .userInitiated) { Self.loadOrCreateKey() }.value
-        guard !isLoaded else { return }
-        open(with: key)
+    /// Anahtar arka planda okunur. Anahtar Zinciri izin sorarsa ana iş parçacığı beklemez, arayüz donmaz.
+    /// Aynı anda isteyenler tek okumayı bekler.
+    @discardableResult
+    func loadInBackground() async -> Bool {
+        if isLoaded { return true }
+        let task = loading ?? Task.detached(priority: .userInitiated) { Self.loadOrCreateKey() }
+        loading = task
+        let key = await task.value
+        loading = nil
+        return isLoaded || open(with: key)
     }
 
     @discardableResult
@@ -122,10 +124,19 @@ final class PasswordVault: ObservableObject {
     private func updateIndex() {
         siteCounts = Dictionary(credentials.map { (Self.site(of: $0.host), 1) }, uniquingKeysWith: +)
         defaults.set(siteCounts, forKey: "mira.passwords.index")
+        defaults.set(Self.indexVersion, forKey: "mira.passwords.indexVersion")
     }
 
     /// Anahtar Zinciri'ne dokunmadan: bu sitede kayıtlı hesap sayısı.
-    func savedCount(for host: String) -> Int { siteCounts[Self.site(of: host)] ?? 0 }
+    func savedCount(for host: String) -> Int {
+        let site = Self.site(of: host)
+        if let count = siteCounts[site] { return count }
+        // Eski sürümün dizini siteleri başka türlü ayırıyordu; kasa ilk açıldığında yenilenir, o zamana kadar yakın adlara da bakılır.
+        guard defaults.integer(forKey: "mira.passwords.indexVersion") < Self.indexVersion else { return 0 }
+        return siteCounts.first { site.hasSuffix("." + $0.key) || $0.key.hasSuffix("." + site) }?.value ?? 0
+    }
+
+    private static let indexVersion = 2
 
     private nonisolated static func loadOrCreateKey() -> SymmetricKey? {
         let query: [String: Any] = [
@@ -200,33 +211,9 @@ final class PasswordVault: ObservableObject {
 
     // MARK: Sorgular
 
-    /// Alan adının kayıt edilebilir kısmı: "accounts.google.com" → "google.com", "www.hepsiburada.com.tr" → "hepsiburada.com.tr".
-    /// IP adresleri ve çok kiracılı barındırma uzantıları (github.io, vercel.app…) çapraz eşleşmemesi için bölünmeden korunur.
-    static func site(of host: String) -> String {
-        let normalized = normalize(host)
-        if normalized.contains(":") { return normalized }
-        let labels = normalized.split(separator: ".")
-        if labels.count == 4, labels.allSatisfy({ UInt8($0) != nil }) { return normalized }
-        guard labels.count > 2 else { return labels.joined(separator: ".") }
-        let suffix2 = labels.suffix(2).joined(separator: ".")
-        let multiTenant: Set<String> = [
-            "github.io", "gitlab.io", "vercel.app", "netlify.app", "pages.dev",
-            "herokuapp.com", "appspot.com", "web.app", "firebaseapp.com", "onrender.com",
-            "fly.dev", "railway.app", "workers.dev", "azurewebsites.net", "cloudfront.net",
-            "amazonaws.com", "blogspot.com", "wordpress.com", "tumblr.com", "notion.site",
-        ]
-        if multiTenant.contains(suffix2) {
-            return labels.suffix(3).joined(separator: ".")
-        }
-        let secondLevel: Set<String> = ["com", "co", "org", "net", "gov", "edu", "ac", "gen", "bel", "web", "av", "biz", "info", "k12", "ltd", "plc"]
-        let count = secondLevel.contains(String(labels[labels.count - 2])) ? 3 : 2
-        return labels.suffix(count).joined(separator: ".")
-    }
-
-    static func normalize(_ host: String) -> String {
-        let host = host.lowercased()
-        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-    }
+    /// Şifrenin geçerli olduğu site (`SiteIdentity`): başka birine ait alt adlar aynı site sayılmaz.
+    static func site(of host: String) -> String { SiteIdentity.site(of: host) }
+    static func normalize(_ host: String) -> String { SiteIdentity.normalize(host) }
 
     /// Sayfaya uyan hesaplar; tam aynı alan adı önce, sonra en son kullanılan.
     func matches(for host: String) -> [Credential] {
