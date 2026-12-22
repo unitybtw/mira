@@ -40,8 +40,8 @@ final class PasswordVault: ObservableObject {
     private var isLoaded = false
     private var lockTask: Task<Void, Never>?
     private static let unlockDuration: Duration = .seconds(180)
-    private static let keychainService = "Mira Password Vault"
-    private static let keychainAccount = "dev.mira.browser.vault"
+    private nonisolated static let keychainService = "Mira Password Vault"
+    private nonisolated static let keychainAccount = "dev.mira.browser.vault"
 
     private static var fileURL: URL {
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -68,20 +68,40 @@ final class PasswordVault: ObservableObject {
     @discardableResult
     func loadIfNeeded() -> Bool {
         if isLoaded { return true }
-        guard let key = Self.loadOrCreateKey() else {
+        return open(with: Self.loadOrCreateKey())
+    }
+
+    private var isLoading = false
+
+    /// Ayarlar için: anahtar arka planda okunur. Anahtar Zinciri izin sorarsa ana iş parçacığı beklemez, arayüz donmaz.
+    func loadInBackground() async {
+        guard !isLoaded, !isLoading else { return }
+        isLoading = true
+        defer { isLoading = false }
+        let key = await Task.detached(priority: .userInitiated) { Self.loadOrCreateKey() }.value
+        guard !isLoaded else { return }
+        open(with: key)
+    }
+
+    @discardableResult
+    private func open(with key: SymmetricKey?) -> Bool {
+        guard let key else {
             loadError = "Couldn't access the vault key in the Keychain."
             return false
         }
         self.key = key
-        if let data = try? Data(contentsOf: Self.fileURL) {
+        if FileManager.default.fileExists(atPath: Self.fileURL.path) {
             do {
+                let data = try Data(contentsOf: Self.fileURL)
                 let box = try AES.GCM.SealedBox(combined: data)
                 let plain = try AES.GCM.open(box, using: key)
                 credentials = try JSONDecoder().decode([Credential].self, from: plain)
                 isLoaded = true
+                loadError = nil
                 updateIndex()
+                return true
             } catch {
-                // Dosya bozuk ya da anahtar değişmiş: üzerine yazmamak için kasayı yüklenmemiş sayarız.
+                // Dosya bozuk, okunamıyor ya da anahtar değişmiş: üzerine yazmamak için kasayı yüklenmemiş sayarız.
                 loadError = "Couldn't open the password vault."
                 self.key = nil
                 return false
@@ -107,7 +127,7 @@ final class PasswordVault: ObservableObject {
     /// Anahtar Zinciri'ne dokunmadan: bu sitede kayıtlı hesap sayısı.
     func savedCount(for host: String) -> Int { siteCounts[Self.site(of: host)] ?? 0 }
 
-    private static func loadOrCreateKey() -> SymmetricKey? {
+    private nonisolated static func loadOrCreateKey() -> SymmetricKey? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: keychainService,
@@ -181,9 +201,23 @@ final class PasswordVault: ObservableObject {
     // MARK: Sorgular
 
     /// Alan adının kayıt edilebilir kısmı: "accounts.google.com" → "google.com", "www.hepsiburada.com.tr" → "hepsiburada.com.tr".
+    /// IP adresleri ve çok kiracılı barındırma uzantıları (github.io, vercel.app…) çapraz eşleşmemesi için bölünmeden korunur.
     static func site(of host: String) -> String {
-        let labels = normalize(host).split(separator: ".")
+        let normalized = normalize(host)
+        if normalized.contains(":") { return normalized }
+        let labels = normalized.split(separator: ".")
+        if labels.count == 4, labels.allSatisfy({ UInt8($0) != nil }) { return normalized }
         guard labels.count > 2 else { return labels.joined(separator: ".") }
+        let suffix2 = labels.suffix(2).joined(separator: ".")
+        let multiTenant: Set<String> = [
+            "github.io", "gitlab.io", "vercel.app", "netlify.app", "pages.dev",
+            "herokuapp.com", "appspot.com", "web.app", "firebaseapp.com", "onrender.com",
+            "fly.dev", "railway.app", "workers.dev", "azurewebsites.net", "cloudfront.net",
+            "amazonaws.com", "blogspot.com", "wordpress.com", "tumblr.com", "notion.site",
+        ]
+        if multiTenant.contains(suffix2) {
+            return labels.suffix(3).joined(separator: ".")
+        }
         let secondLevel: Set<String> = ["com", "co", "org", "net", "gov", "edu", "ac", "gen", "bel", "web", "av", "biz", "info", "k12", "ltd", "plc"]
         let count = secondLevel.contains(String(labels[labels.count - 2])) ? 3 : 2
         return labels.suffix(count).joined(separator: ".")
@@ -221,8 +255,9 @@ final class PasswordVault: ObservableObject {
         return existing.password == password ? .same : .update
     }
 
-    func save(host: String, username: String, password: String) {
-        guard loadIfNeeded() else { return }
+    @discardableResult
+    func save(host: String, username: String, password: String) -> Bool {
+        guard loadIfNeeded() else { return false }
         let host = Self.normalize(host)
         if let index = credentials.firstIndex(where: { Self.site(of: $0.host) == Self.site(of: host) && $0.username == username }) {
             credentials[index].password = password
@@ -232,6 +267,7 @@ final class PasswordVault: ObservableObject {
             credentials.append(Credential(host: host, username: username, password: password))
         }
         save()
+        return true
     }
 
     func markUsed(_ credential: Credential) {

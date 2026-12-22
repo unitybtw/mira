@@ -126,20 +126,33 @@ final class PasswordAutofill: NSObject {
     }
 
     private func fill(_ credential: Credential, frame: WKFrameInfo, webView: WKWebView) {
+        let expectedSite = PasswordVault.site(of: credential.host)
         Task { @MainActor in
             guard await PasswordVault.shared.unlock(reason: "fill your password for \(credential.host)") else { return }
-            // Doldururken alan adı yeniden denetlenir: menü açıkken çerçeve başka siteye gitmiş olabilir.
-            guard PasswordVault.site(of: frame.securityOrigin.host) == PasswordVault.site(of: credential.host) else { return }
-            webView.callAsyncJavaScript("window.__miraPw && window.__miraPw.fill(username, password, false)",
-                                        arguments: ["username": credential.username, "password": credential.password],
-                                        in: frame, in: Self.world, completionHandler: nil)
-            PasswordVault.shared.markUsed(credential)
+            // Doldururken canlı URL ve JS içindeki gerçek location.hostname yeniden doğrulanır;
+            // WKFrameInfo anlık görüntüsü Touch ID sırasında sayfa değişmiş olsa bile güncel kalmaz.
+            guard PasswordVault.site(of: frame.securityOrigin.host) == expectedSite else { return }
+            if frame.isMainFrame {
+                guard let liveURL = webView.url, let liveHost = liveURL.host(),
+                      (liveURL.scheme?.lowercased() == "https" || liveHost == "localhost" || liveHost == "127.0.0.1"),
+                      PasswordVault.site(of: liveHost) == expectedSite else { return }
+            }
+            let filled = (try? await webView.callAsyncJavaScript(
+                "return window.__miraPw ? window.__miraPw.fill(username, password, false, expectedSite) : false;",
+                arguments: ["username": credential.username, "password": credential.password, "expectedSite": expectedSite],
+                in: frame, contentWorld: Self.world
+            )) as? Bool ?? false
+            if filled {
+                PasswordVault.shared.markUsed(credential)
+            }
         }
     }
 
     private func fillGenerated(_ password: String, frame: WKFrameInfo, webView: WKWebView) {
-        webView.callAsyncJavaScript("window.__miraPw && window.__miraPw.fill(null, password, true)",
-                                    arguments: ["password": password], in: frame, in: Self.world, completionHandler: nil)
+        let expectedSite = PasswordVault.site(of: frame.securityOrigin.host)
+        webView.callAsyncJavaScript("window.__miraPw && window.__miraPw.fill(null, password, true, expectedSite)",
+                                    arguments: ["password": password, "expectedSite": expectedSite],
+                                    in: frame, in: Self.world, completionHandler: nil)
         store?.showToast("Strong password filled; it's saved when you sign up", icon: "wand.and.stars")
     }
 
@@ -232,9 +245,12 @@ final class PasswordAutofill: NSObject {
       document.addEventListener('focusin', (e) => {
         const el = e.target;
         if (!el || el.tagName !== 'INPUT') return;
-        // Sonradan gelen giriş formları (tek sayfalık uygulamalar) bir alana odaklanınca fark edilir.
+        // Sonradan gelen giriş/kayıt formları (tek sayfalık uygulamalar) odaklanınca yeniden bildirilir.
         if (el.type === 'password') seenPassword = true;
-        if (!announced && (el.type === 'password' || isUserField(el))) scan();
+        if ((!announced || (!enabled && el.type === 'password' && isNewForm(el))) && (el.type === 'password' || isUserField(el))) {
+          announced = false;
+          scan();
+        }
         if (!enabled || !isLoginField(el)) return;
         clearTimeout(hideTimer);
         if (!chipHost) makeChip();
@@ -268,6 +284,11 @@ final class PasswordAutofill: NSObject {
         if (!seenPassword) return;
         const button = e.target.closest && e.target.closest('button, input[type=submit], [role=button]');
         if (!button) return;
+        const btnType = (button.getAttribute('type') || '').toLowerCase();
+        const hint = ((button.getAttribute('aria-label') || '') + ' ' + (button.textContent || '') + ' ' + (button.className || '')).toLowerCase();
+        if (btnType === 'reset') return;
+        if (/(show|hide|reveal|toggle|eye|cancel|close|back|forgot|reset|göster|gizle|iptal|kapat|geri)/i.test(hint)) return;
+        if (button.tagName === 'BUTTON' && btnType === 'button' && !/(sign\s?in|log\s?in|sign\s?up|continue|next|submit|create|register|giriş|devam|kayıt)/i.test(hint)) return;
         const scope = scopeOf(button);
         if (passwordFields(scope).some((f) => f.value)) capture(button);
       }, true);
@@ -296,9 +317,14 @@ final class PasswordAutofill: NSObject {
           const active = document.activeElement;
           if (isLoginField(active)) { if (!chipHost) makeChip(); target = active; place(); }
         },
-        fill(username, password, isNew) {
-          const base = target && target.type === 'password' ? target : passwordFields(target ? scopeOf(target) : document)[0];
-          if (!base) return false;
+        fill(username, password, isNew, expectedSite) {
+          const host = (location.hostname || '').toLowerCase().replace(/^www\./, '');
+          const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+          if (location.protocol !== 'https:' && !isLocal) return false;
+          if (expectedSite && host !== expectedSite && !host.endsWith('.' + expectedSite)) return false;
+          if (!target || !target.isConnected) return false;
+          const base = target.type === 'password' ? target : passwordFields(scopeOf(target))[0];
+          if (!base || !base.isConnected) return false;
           const scope = scopeOf(base);
           if (username !== null && username !== undefined) {
             const user = usernameFor(base);

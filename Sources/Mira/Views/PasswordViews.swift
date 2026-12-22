@@ -76,11 +76,14 @@ struct SavePasswordPrompt: View {
                 Spacer()
                 GlassActionButton(title: "Not Now") { dismiss() }
                 GlassActionButton(title: pending.isUpdate ? "Update" : "Save", prominent: true) {
-                    PasswordVault.shared.save(host: pending.host, username: pending.username, password: pending.password)
+                    let saved = PasswordVault.shared.save(host: pending.host, username: pending.username, password: pending.password)
                     dismiss()
-                    PasswordAutofill.shared.store?.showToast(pending.isUpdate ? "Password updated" : "Password saved", icon: "key.fill")
+                    if saved {
+                        PasswordAutofill.shared.store?.showToast(pending.isUpdate ? "Password updated" : "Password saved", icon: "key.fill")
+                    } else {
+                        PasswordAutofill.shared.store?.showToast("Couldn't save password to vault", icon: "exclamationmark.triangle")
+                    }
                 }
-                .keyboardShortcut(.defaultAction)
             }
             Text("Passwords are stored encrypted on this Mac; Touch ID is required to fill them.")
                 .font(.system(size: 10.5))

@@ -44,7 +44,6 @@ struct PermissionPrompt: View {
                     GlassActionButton(title: "Allow", prominent: true) {
                         tab.resolvePermission(true, remember: remember)
                     }
-                    .keyboardShortcut(.defaultAction)
                 }
                 .padding(.top, 8)
             }
