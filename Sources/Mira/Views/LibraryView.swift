@@ -90,7 +90,7 @@ struct LibraryView: View {
             ForEach(downloads.items) { item in
                 DownloadRow(item: item)
             }
-            if downloads.items.contains(where: { $0.state != .running }) {
+            if downloads.items.contains(where: { $0.state != .running && $0.state != .paused }) {
                 FooterButton(title: "Clear list") { withAnimation(BrowserStore.snappy) { downloads.clearFinished() } }
             }
         }
@@ -679,18 +679,30 @@ private struct DownloadRow: View {
     @EnvironmentObject private var store: BrowserStore
 
     var body: some View {
-        LibraryRow(title: item.filename, subtitle: subtitle) {
+        LibraryRow(title: item.filename, subtitle: item.statusText) {
             ZStack {
                 Image(nsImage: NSWorkspace.shared.icon(forFile: item.destination.path))
                     .resizable()
-                    .opacity(item.state == .running ? 0.5 : 1)
-                if item.state == .running {
+                    .opacity(isUnfinished ? 0.5 : 1)
+                if isUnfinished {
                     ProgressRing(progress: item.progress, color: store.theme.foreground)
+                        .opacity(item.state == .paused ? 0.5 : 1)
                 }
             }
         } trailing: {
-            if item.state == .running {
-                SmallButton(systemName: "xmark", help: "Cancel") { DownloadManager.shared.cancel(item) }
+            if isUnfinished {
+                HStack(spacing: 0) {
+                    if item.state == .paused {
+                        SmallButton(systemName: "play.fill", help: "Resume") { DownloadManager.shared.resume(item) }
+                    } else if item.canPause {
+                        SmallButton(systemName: "pause.fill", help: "Pause") { DownloadManager.shared.pause(item) }
+                    }
+                    SmallButton(systemName: "xmark", help: "Cancel") { DownloadManager.shared.cancel(item) }
+                }
+            } else if item.canRestart {
+                SmallButton(systemName: "arrow.clockwise", help: item.hasResumePoint ? "Resume" : "Download again") {
+                    DownloadManager.shared.resume(item)
+                }
             } else if item.state == .finished {
                 SmallButton(systemName: "magnifyingglass", help: "Show in Finder") {
                     NSWorkspace.shared.activateFileViewerSelecting([item.destination])
@@ -705,21 +717,20 @@ private struct DownloadRow: View {
                 Button("Open") { NSWorkspace.shared.open(item.destination) }
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.destination]) }
             }
-            if item.state == .running {
+            if item.state == .running, item.canPause {
+                Button("Pause") { DownloadManager.shared.pause(item) }
+            }
+            if item.canRestart {
+                Button(item.hasResumePoint ? "Resume" : "Download Again") { DownloadManager.shared.resume(item) }
+            }
+            if isUnfinished {
                 Button("Cancel") { DownloadManager.shared.cancel(item) }
             }
             Button("Remove from List") { DownloadManager.shared.remove(item) }
         }
     }
 
-    private var subtitle: String {
-        switch item.state {
-        case .running: "Downloading \(Int(item.progress * 100))%"
-        case .finished: "Completed"
-        case .failed: "Failed"
-        case .cancelled: "Cancelled"
-        }
-    }
+    private var isUnfinished: Bool { item.state == .running || item.state == .paused }
 }
 
 private struct ArchiveRow: View {

@@ -67,6 +67,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate()
     }
 
+    /// İndirme sürerken çıkılırsa dosya yarıda kalır; önce sorulur.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        MainActor.assumeIsolated {
+            let count = DownloadManager.shared.unfinishedCount
+            guard count > 0 else { return .terminateNow }
+            let alert = NSAlert()
+            alert.messageText = count == 1 ? "Quit with an unfinished download?" : "Quit with \(count) unfinished downloads?"
+            alert.informativeText = "Quitting now stops \(count == 1 ? "it" : "them"), and you'll have to start again."
+            alert.addButton(withTitle: "Keep Mira Open")
+            alert.addButton(withTitle: "Quit")
+            return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        MainActor.assumeIsolated { DownloadManager.shared.discardUnfinished() }
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
     }

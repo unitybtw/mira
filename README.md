@@ -65,7 +65,7 @@
 - **Site Info Panel** — TLS security info, camera/microphone/location/screen-share permissions, per-site JavaScript and blocker toggles, zoom level, and site data clearing.
 - **Password Vault (`⌥⌘K`)** — AES-GCM encrypted local vault with the key stored in Keychain, Touch ID autofill, strong password generator, and CSV import (Apple Passwords / Chrome / Safari).
 - **Isolated Content Worlds** — Feature scripts (styles, reader, agent, blocker, translator, media, passwords) run in dedicated `WKContentWorld`s, separate from `.page`.
-- **Safe Downloads** — Automatic macOS quarantine metadata and sanitized filenames.
+- **Safe Downloads (`⇧⌘J`)** — Pause, resume and retry with time left, automatic macOS quarantine metadata, and sanitized filenames.
 
 ### Local AI (100% On-Device)
 - **Mira AI Chat (`⌘E`)** — Chat with the current page using **Apple Intelligence** (macOS 26+), **Ollama**, or **LM Studio**. Page content never leaves your Mac.
