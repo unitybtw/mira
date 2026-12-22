@@ -434,10 +434,23 @@ final class AIAssistant: ObservableObject {
         case "navigate":
             guard !text.isEmpty else { return ("Missing address", "error: navigate needs a URL in text") }
             let url = URLInput.url(from: text)
+            guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+                  let host = url.host()?.lowercased(), !host.isEmpty else {
+                return ("Blocked unsupported address", "error: navigate only supports http and https URLs")
+            }
+            if Self.isLocalOrPrivateHost(host), AISettings.shared.agentConfirms {
+                try Task.checkCancellation()
+                let allowed = await askConfirmation(Confirmation(
+                    title: "The agent wants to open a local address",
+                    detail: "Will navigate to \(url.absoluteString)."
+                ))
+                if !allowed { return ("Not allowed", "denied") }
+            }
             tab.load(url)
             await waitForPage(tab)
+            try Task.checkCancellation()
             await PageAgentScript.showCursor(in: webView, label: "Reading…")
-            return ("Opened \(url.host()?.replacingOccurrences(of: "www.", with: "") ?? url.absoluteString)", "opened \(tab.displayURL?.absoluteString ?? url.absoluteString)")
+            return ("Opened \(host.replacingOccurrences(of: "www.", with: ""))", "opened \(tab.displayURL?.absoluteString ?? url.absoluteString)")
         case "search":
             guard !text.isEmpty || AgentSites.all.contains(where: { $0.key == site && !$0.home.isEmpty }) else {
                 return ("Missing search text", "error: search needs a query in text")
@@ -445,6 +458,7 @@ final class AIAssistant: ObservableObject {
             let (url, siteName) = AgentSites.url(site: site, query: text, language: language)
             tab.load(url)
             await waitForPage(tab)
+            try Task.checkCancellation()
             await PageAgentScript.showCursor(in: webView, label: "Reading…")
             if text.isEmpty { return ("Opened \(siteName)", "\(siteName) home page is open") }
             return ("Searched \(siteName) for “\(text)”", "search results for \"\(text)\" are open on \(tab.displayURL?.host() ?? siteName)")
@@ -452,6 +466,7 @@ final class AIAssistant: ObservableObject {
             guard webView.canGoBack else { return ("Couldn't go back", "error: there is no previous page") }
             tab.goBack()
             await waitForPage(tab)
+            try Task.checkCancellation()
             await PageAgentScript.showCursor(in: webView, label: "Reading…")
             return ("Went back", "went back to \(tab.displayURL?.absoluteString ?? "previous page")")
         case "scroll_down", "scroll_up":
@@ -470,11 +485,13 @@ final class AIAssistant: ObservableObject {
                 return ("Skipped a sensitive field", "refused: \(label) is a password or payment field; the user must fill it. Finish with done and tell them.")
             }
             if AISettings.shared.agentConfirms, let reason = Self.risk(action: action, info: info, submit: submit) {
+                try Task.checkCancellation()
                 let detail: String = switch action {
                 case "type": "Will type and submit “\(text.prefix(80))”: \(label)"
                 default: "Will click \(label)."
                 }
                 let allowed = await askConfirmation(Confirmation(title: reason, detail: detail))
+                try Task.checkCancellation()
                 if !allowed { return ("Not allowed", "denied") }
             }
             let urlBefore = webView.url
@@ -494,9 +511,23 @@ final class AIAssistant: ObservableObject {
         }
     }
 
+    static func isLocalOrPrivateHost(_ host: String) -> Bool {
+        if host == "localhost" || host == "::1" || host.hasSuffix(".local") { return true }
+        let parts = host.split(separator: ".").compactMap { Int($0) }
+        guard parts.count == 4 else { return false }
+        return parts[0] == 127 || parts[0] == 10 || parts[0] == 0
+            || (parts[0] == 192 && parts[1] == 168)
+            || (parts[0] == 172 && (16...31).contains(parts[1]))
+            || (parts[0] == 169 && parts[1] == 254)
+    }
+
     /// Geri alınamayabilecek adımlar: satın alma, gönderme, silme, yayınlama, abone olma, giriş…
     private static func risk(action: String, info: PageAgentScript.ElementInfo, submit: Bool) -> String? {
-        let label = info.label.lowercased(with: Locale(identifier: "en"))
+        // Türkçe büyük İ/I harfleri dahil tüm varyasyonları tek biçime indirger ("SİL" → "sil", "GİRİŞ" → "giris").
+        let label = info.label
+            .lowercased(with: Locale(identifier: "tr"))
+            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "tr"))
+            .replacingOccurrences(of: "ı", with: "i")
         if action == "type" {
             guard submit else { return nil }
             let isSearch = info.kind.contains("search") || label.range(of: #"\b(ara|arama|search|bul|find|query|sorgu)"#, options: .regularExpression) != nil
@@ -504,11 +535,11 @@ final class AIAssistant: ObservableObject {
         }
         guard action == "click" else { return nil }
         let patterns: [(String, String)] = [
-            (#"satın al|satin al|sipariş|siparis|ödeme|öde\b|odeme|\bpay\b|buy|purchase|checkout|place order|order now|sepeti onayla"#, "The agent wants to click a purchase step"),
-            (#"\bsil\b|silin|delete|remove|kaldır|hesabı kapat|iptal et|cancel subscription"#, "The agent wants to delete or cancel something"),
-            (#"gönder|gonder|\bsend\b|submit|post\b|paylaş|yayınla|publish|tweet|yorum yap|reply|yanıtla"#, "The agent wants to send or publish something"),
-            (#"onayla|confirm|kabul|agree|abone ol|subscribe|üye ol|kaydol|sign up|register|rezervasyon|book now|bağış|donate|transfer"#, "The agent wants to click a confirmation or sign-up step"),
-            (#"giriş|oturum aç|log ?in|sign ?in|çıkış|log ?out|sign ?out"#, "The agent wants to click a sign-in or sign-out button"),
+            (#"satin al|siparis|odeme|\bode\b|\bpay\b|buy|purchase|checkout|place order|order now|sepeti onayla"#, "The agent wants to click a purchase step"),
+            (#"\bsil\b|silin|delete|remove|kaldir|hesabi kapat|iptal et|cancel subscription"#, "The agent wants to delete or cancel something"),
+            (#"gonder|\bsend\b|submit|post\b|paylas|yayinla|publish|tweet|yorum yap|reply|yanitla"#, "The agent wants to send or publish something"),
+            (#"onayla|confirm|kabul|agree|abone ol|subscribe|uye ol|kaydol|sign up|register|rezervasyon|book now|bagis|donate|transfer"#, "The agent wants to click a confirmation or sign-up step"),
+            (#"giris|oturum ac|log ?in|sign ?in|cikis|log ?out|sign ?out"#, "The agent wants to click a sign-in or sign-out button"),
         ]
         for (pattern, reason) in patterns where label.range(of: pattern, options: .regularExpression) != nil {
             return reason
@@ -518,12 +549,23 @@ final class AIAssistant: ObservableObject {
     }
 
     private func askConfirmation(_ request: Confirmation) async -> Bool {
+        if Task.isCancelled { return false }
         if !isVisible { show() }
         NSApp.requestUserAttention(.informationalRequest)
-        return await withCheckedContinuation { continuation in
-            confirmContinuation?.resume(returning: false)
-            confirmContinuation = continuation
-            withAnimation(BrowserStore.snappy) { confirmation = request }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume(returning: false)
+                    return
+                }
+                confirmContinuation?.resume(returning: false)
+                confirmContinuation = continuation
+                withAnimation(BrowserStore.snappy) { confirmation = request }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.resolveConfirmation(false)
+            }
         }
     }
 
@@ -632,14 +674,16 @@ final class AIAssistant: ObservableObject {
     }
 }
 
-/// Son ajan çalışmasının kaydı (~/Library/Logs/Mira/agent-last.log). Yalnızca bu Mac'te tutulur;
-/// ajan bir yerde takılırsa nedenini görmek için.
+/// Hata ayıklama günlüğü varsayılan olarak kapalıdır (ziyaret edilen sayfa metni ve form değerleri diske yazılmaz).
+/// Geliştiriciler `defaults write dev.mira.browser mira.ai.debugLog -bool true` ile açabilir.
 @MainActor
 private final class AgentLog {
-    private var text: String
+    private let enabled = UserDefaults.standard.bool(forKey: "mira.ai.debugLog")
+    private var text = ""
     private let url: URL?
 
     init(task: String, model: String) {
+        guard enabled else { url = nil; return }
         text = "Mira AI agent — \(Date().formatted())\nModel: \(model)\nTask: \(task)\n"
         let directory = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first?.appending(path: "Logs/Mira")
         if let directory { try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
@@ -648,12 +692,13 @@ private final class AgentLog {
     }
 
     func add(_ title: String, _ body: String) {
+        guard enabled else { return }
         text += "\n===== \(title)\n\(body)\n"
         save()
     }
 
     private func save() {
-        guard let url else { return }
-        try? text.write(to: url, atomically: true, encoding: .utf8)
+        guard enabled, let url else { return }
+        try? Data(text.utf8).write(to: url, options: [.atomic, .completeFileProtection])
     }
 }

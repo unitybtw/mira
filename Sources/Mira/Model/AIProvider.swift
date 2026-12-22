@@ -297,8 +297,16 @@ final class AISettings: ObservableObject {
     // MARK: Yerel sunucular
 
     func refresh() async {
-        await refreshOllama()
-        await refreshOpenAI()
+        async let ollama: Void = refreshOllama()
+        async let openAI: Void = refreshOpenAI()
+        _ = await (ollama, openAI)
+    }
+
+    /// Sunucu bu Mac'te ya da yerel ağda mı? Değilse sorular ve sayfa metni dışarı gider; Ayarlar uyarır.
+    /// Adres henüz yazılmadıysa ya da geçersizse uyarı gösterilmez.
+    var isOpenAIBaseLocal: Bool {
+        guard let host = URL(string: openAIBase)?.host()?.lowercased(), !host.isEmpty else { return true }
+        return AIAssistant.isLocalOrPrivateHost(host)
     }
 
     func refreshOllama() async {
@@ -356,7 +364,7 @@ final class AISettings: ObservableObject {
             #endif
             throw AIError.unavailable(appleStatus.message)
         case .ollama:
-            if ollamaState != .running || ollamaModel.isEmpty { await refreshOllama() }
+            await refreshOllama()
             guard ollamaState == .running else {
                 throw AIError.unavailable("Ollama isn't running. Open the Ollama app or run `ollama serve` in Terminal.")
             }
@@ -365,7 +373,7 @@ final class AISettings: ObservableObject {
             }
             return OllamaClient(model: ollamaModel)
         case .openAI:
-            if openAIState != .running || openAIModel.isEmpty { await refreshOpenAI() }
+            await refreshOpenAI()
             guard openAIState == .running, let base = URL(string: openAIBase) else {
                 throw AIError.unavailable("No server at \(openAIBase). In LM Studio, open Developer > Start Server.")
             }
@@ -538,9 +546,11 @@ struct OllamaClient: AIClient {
     private func requestJSON(_ messages: [AIMessage], format: [String: Any]) async throws -> Data {
         do {
             let (data, response) = try await URLSession.shared.data(for: request(messages, stream: false, format: format))
-            let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                throw AIError.server(json?["error"] as? String ?? "HTTP error")
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            guard status == 200 else {
+                let raw = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                throw AIError.server((json?["error"] as? String) ?? (raw?.isEmpty == false ? String(raw!.prefix(200)) : "HTTP \(status)"))
             }
             guard let message = json?["message"] as? [String: Any], let content = message["content"] as? String else {
                 throw AIError.badResponse
@@ -625,9 +635,15 @@ struct OpenAIClient: AIClient {
             let (data, response) = try await URLSession.shared.data(
                 for: request(messages, stream: false, structured: structured, schemaName: schemaName)
             )
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw AIError.server("HTTP error") }
-            guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let choice = (json["choices"] as? [[String: Any]])?.first,
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            guard status == 200 else {
+                let msg = ((json?["error"] as? [String: Any])?["message"] as? String)
+                    ?? (json?["error"] as? String)
+                    ?? "HTTP \(status)"
+                throw AIError.server(msg)
+            }
+            guard let choice = (json?["choices"] as? [[String: Any]])?.first,
                   let message = choice["message"] as? [String: Any],
                   let content = message["content"] as? String else { throw AIError.badResponse }
             return try AIText.extractJSON(content)

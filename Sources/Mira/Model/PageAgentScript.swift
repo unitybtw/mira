@@ -234,8 +234,10 @@ enum PageAgentScript {
         const el = elements[index - 1];
         if (!el || !el.isConnected) return JSON.stringify({ exists: false, label: '', kind: '', sensitive: false, inForm: false, formHasPassword: false });
         const form = el.form || el.closest('form');
+        const innerField = el.querySelector && el.querySelector('input,textarea,[contenteditable=true]');
+        const sensitive = isSensitive(el) || (!!innerField && isSensitive(innerField));
         return JSON.stringify({
-          exists: true, label: labelOf(el), kind: kindOf(el), sensitive: isSensitive(el),
+          exists: true, label: labelOf(el), kind: kindOf(el), sensitive,
           inForm: !!form, formHasPassword: !!(form && form.querySelector('input[type=password]'))
         });
       }
@@ -262,6 +264,7 @@ enum PageAgentScript {
         let curY = Math.round(innerHeight * 0.35);
         let visible = false;
         let fadeTimer = null;
+        let runId = 0;
 
         const SVG_NS = 'http://www.w3.org/2000/svg';
         function svgEl(tag, attrs, parent) {
@@ -558,7 +561,7 @@ enum PageAgentScript {
         }
 
         function setStatus(label, mode) {
-          if (!visible) return;
+          if (!visible || !rig) return;
           if (badgeText && label) badgeText.textContent = label;
           rig.classList.toggle('idle', mode === 'idle');
           rig.classList.toggle('typing', mode === 'typing');
@@ -624,14 +627,17 @@ enum PageAgentScript {
           setTimeout(() => k.remove(), 540);
         }
 
-        async function moveTo(tx, ty, label) {
+        async function moveTo(tx, ty, label, token) {
+          const myRun = token ?? runId;
+          if (myRun !== runId) return false;
           show(label || 'Mira AI');
+          if (!rig) return false;
           rig.classList.remove('idle', 'typing', 'pressing');
           const sx = curX, sy = curY;
           const dist = Math.hypot(tx - sx, ty - sy);
-          if (reducedMotion() || dist < 6) {
+          if (document.hidden || reducedMotion() || dist < 6) {
             setPos(tx, ty, 6, -4, 0, 1);
-            return;
+            return myRun === runId;
           }
           const duration = Math.min(460, Math.max(210, dist * 0.45));
           // Natural gentle arc perpendicular to travel vector
@@ -641,7 +647,20 @@ enum PageAgentScript {
           let lastTrail = 0;
 
           await new Promise((resolve) => {
+            let done = false;
+            let rafHandle = 0;
+            const finish = () => {
+              if (done) return;
+              done = true;
+              cancelAnimationFrame(rafHandle);
+              clearTimeout(deadline);
+              if (myRun === runId && rig) setPos(tx, ty, 6, -4, 0, 1);
+              resolve();
+            };
+            // Sekme arka plandayken WebKit rAF'ı durdurursa ajan asla sonsuza dek asılı kalmaz.
+            const deadline = setTimeout(finish, duration + 260);
             function step(now) {
+              if (done || myRun !== runId || !rig || document.hidden) { finish(); return; }
               const raw = Math.min(1, (now - start) / duration);
               // Smooth quintic ease-out
               const t = 1 - Math.pow(1 - raw, 4);
@@ -658,21 +677,20 @@ enum PageAgentScript {
                 lastTrail = now;
                 spawnTrail(nx, ny);
               }
-              if (raw < 1) requestAnimationFrame(step);
-              else {
-                setPos(tx, ty, 6, -4, 0, 1);
-                resolve();
-              }
+              if (raw < 1) rafHandle = requestAnimationFrame(step);
+              else finish();
             }
-            requestAnimationFrame(step);
+            rafHandle = requestAnimationFrame(step);
           });
+          return myRun === runId;
         }
 
         async function playClick(el, onImpact) {
+          const myRun = runId;
           const r = el.getBoundingClientRect();
           const tx = Math.max(12, Math.min(innerWidth - 12, r.left + r.width / 2));
           const ty = Math.max(12, Math.min(innerHeight - 12, r.top + r.height / 2));
-          await moveTo(tx, ty, 'Clicking…');
+          if (!(await moveTo(tx, ty, 'Clicking…', myRun)) || !rig) return;
           highlight(el);
           // 3D press down
           rig.classList.add('pressing');
@@ -680,8 +698,10 @@ enum PageAgentScript {
           setPos(tx, ty + 3, 24, -6, -4, 0.91);
           spawnClickFX(tx, ty);
           await wait(95);
+          if (myRun !== runId) return;
           if (onImpact) onImpact();
           await wait(70);
+          if (myRun !== runId || !rig) return;
           // Spring rebound
           rig.classList.remove('pressing');
           if (idxFinger) idxFinger.classList.remove('tap-down');
@@ -690,10 +710,11 @@ enum PageAgentScript {
         }
 
         async function playType(el, value, submit, applyValue, onSubmit) {
+          const myRun = runId;
           const r = el.getBoundingClientRect();
           const tx = Math.max(16, Math.min(innerWidth - 24, r.left + Math.min(r.width * 0.45, 110)));
           const ty = Math.max(16, Math.min(innerHeight - 24, r.top + r.height / 2));
-          await moveTo(tx, ty, 'Typing…');
+          if (!(await moveTo(tx, ty, 'Typing…', myRun)) || !rig) return;
           highlight(el);
 
           // Focus tap
@@ -703,6 +724,7 @@ enum PageAgentScript {
           spawnClickFX(tx, ty);
           el.focus();
           await wait(85);
+          if (myRun !== runId || !rig) return;
           rig.classList.remove('pressing');
           if (idxFinger) idxFinger.classList.remove('tap-down');
 
@@ -713,7 +735,7 @@ enum PageAgentScript {
           setStatus('Typing…', 'typing');
 
           const chars = [...String(value || '')];
-          if (reducedMotion() || chars.length === 0) {
+          if (document.hidden || reducedMotion() || chars.length === 0) {
             applyValue(el, value);
           } else {
             // Stream smoothly in chunks capped to ~620ms so long queries never stall the agent
@@ -723,6 +745,7 @@ enum PageAgentScript {
             let built = '';
             let toggle = false;
             for (let i = 0; i < chars.length; i += stepSize) {
+              if (myRun !== runId || !rig) return;
               const slice = chars.slice(i, i + stepSize).join('');
               built += slice;
               applyValue(el, built);
@@ -732,17 +755,20 @@ enum PageAgentScript {
               setPos(restX + (toggle ? -2 : 2), restY + 2, 16, toggle ? -10 : -5, toggle ? -6 : -2, 0.95);
               if (i % (stepSize * 2) === 0 && slice.trim()) spawnKeyPop(slice[0]);
               await wait(Math.round(delay * 0.55));
+              if (myRun !== runId || !rig) return;
               if (f) f.classList.remove('tap-down');
               setPos(restX, restY, 11, -8, -4, 0.97);
               await wait(Math.round(delay * 0.45));
             }
           }
 
+          if (myRun !== runId) return;
           if (submit) {
             setStatus('Submitting ↵', 'pressing');
             if (idxFinger) idxFinger.classList.add('tap-down');
             spawnKeyPop('↵');
             await wait(95);
+            if (myRun !== runId) return;
             if (idxFinger) idxFinger.classList.remove('tap-down');
             if (onSubmit) onSubmit();
           }
@@ -750,18 +776,21 @@ enum PageAgentScript {
         }
 
         async function playScroll(direction) {
+          const myRun = runId;
           const isDown = direction === 'scroll_down';
           const sx = Math.round(innerWidth * 0.62);
           const sy = Math.round(innerHeight * (isDown ? 0.62 : 0.38));
-          await moveTo(sx, sy, isDown ? 'Scrolling down…' : 'Scrolling up…');
+          if (!(await moveTo(sx, sy, isDown ? 'Scrolling down…' : 'Scrolling up…', myRun))) return 'cancelled';
           const before = scrollY;
           const delta = (isDown ? 1 : -1) * innerHeight * 0.8;
           const ey = sy + (isDown ? -48 : 48);
-          setPos(sx, ey, isDown ? 16 : -6, -4, isDown ? -5 : 5, 0.97);
-          scrollBy({ top: delta, behavior: reducedMotion() ? 'instant' : 'smooth' });
-          await wait(reducedMotion() ? 40 : 340);
-          setPos(sx, sy, 6, -4, 0, 1);
-          setStatus('Mira AI', 'idle');
+          if (rig) setPos(sx, ey, isDown ? 16 : -6, -4, isDown ? -5 : 5, 0.97);
+          scrollBy({ top: delta, behavior: (document.hidden || reducedMotion()) ? 'instant' : 'smooth' });
+          await wait((document.hidden || reducedMotion()) ? 40 : 340);
+          if (myRun === runId && rig) {
+            setPos(sx, sy, 6, -4, 0, 1);
+            setStatus('Mira AI', 'idle');
+          }
           return Math.abs(scrollY - before) < 5 ? 'could not scroll further' : 'scrolled';
         }
 
@@ -771,6 +800,7 @@ enum PageAgentScript {
         }
 
         function clear() {
+          runId += 1;
           if (marker) marker.style.opacity = '0';
           if (rig) {
             rig.classList.remove('on', 'idle', 'typing', 'pressing');
@@ -779,7 +809,11 @@ enum PageAgentScript {
           visible = false;
           clearTimeout(fadeTimer);
           fadeTimer = setTimeout(() => {
-            if (!visible && host) { host.remove(); host = null; root = null; rig = null; marker = null; }
+            if (!visible && host) {
+              host.remove();
+              host = null; root = null; rig = null; hand3d = null; shadowEl = null;
+              idxFinger = null; midFinger = null; badge = null; badgeText = null; marker = null; fxLayer = null;
+            }
           }, 340);
         }
 
@@ -843,6 +877,7 @@ enum PageAgentScript {
           const fieldish = ['INPUT', 'TEXTAREA'].includes(el.tagName) || el.isContentEditable;
           const targetEl = fieldish ? el : el.querySelector('input,textarea,[contenteditable=true]');
           if (!targetEl) return 'error: [' + index + '] is not a text field';
+          if (isSensitive(targetEl)) return 'refused: this is a sensitive field (password or payment); the user must fill it';
           await cursor.playType(targetEl, text, submit, setValue, () => pressEnter(targetEl));
           return 'typed "' + clean(text, 60) + '"' + (submit ? ' and pressed Enter' : '');
         }
