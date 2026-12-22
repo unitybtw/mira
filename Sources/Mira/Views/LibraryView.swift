@@ -295,7 +295,7 @@ private struct HistoryList: View {
             }
         }
 
-        if !history.recent(limit: 1).isEmpty {
+        if !history.isEmpty {
             Menu {
                 Button("Delete the last hour") { withAnimation(BrowserStore.snappy) { history.remove(since: Date().addingTimeInterval(-3600)) } }
                 Button("Delete today") { withAnimation(BrowserStore.snappy) { history.remove(since: Calendar.current.startOfDay(for: Date())) } }
@@ -315,21 +315,25 @@ private struct HistoryList: View {
         }
     }
 
-    private struct Group { let title: String; let entries: [HistoryEntry] }
+    private struct Group { let title: String; var entries: [HistoryEntry] }
 
-    private static func grouped(_ entries: [HistoryEntry]) -> [Group] {
-        let calendar = Calendar.current
+    private static let dayFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US")
         formatter.setLocalizedDateFormatFromTemplate("EEEEdMMMM")
+        return formatter
+    }()
+
+    private static func grouped(_ entries: [HistoryEntry]) -> [Group] {
+        let calendar = Calendar.current
         var groups: [Group] = []
         for entry in entries {
             let title: String
             if calendar.isDateInToday(entry.lastVisit) { title = "Today" }
             else if calendar.isDateInYesterday(entry.lastVisit) { title = "Yesterday" }
-            else { title = formatter.string(from: entry.lastVisit) }
+            else { title = dayFormatter.string(from: entry.lastVisit) }
             if groups.last?.title == title {
-                groups[groups.count - 1] = Group(title: title, entries: groups[groups.count - 1].entries + [entry])
+                groups[groups.count - 1].entries.append(entry)
             } else {
                 groups.append(Group(title: title, entries: [entry]))
             }
