@@ -225,6 +225,15 @@ private struct WebPane: View {
             }
         }
         .animation(.spring(response: 0.42, dampingFraction: 0.88), value: tab.reader)
+        .overlay(alignment: .bottom) {
+            if tab.reader == nil, let origin = ExtensionOrigin(pageURL: tab.displayURL) {
+                ExtensionStoreBar(origin: origin, pageTitle: tab.title)
+                    .id(origin)
+                    .padding(.bottom, 18)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(response: 0.38, dampingFraction: 0.84), value: ExtensionOrigin(pageURL: tab.displayURL))
         .overlay(alignment: .topTrailing) {
             if store.boostTabID == tab.id {
                 BoostPanel(tab: tab)

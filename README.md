@@ -77,7 +77,7 @@
 - **Move from Arc** — Bring over spaces (with colors and emoji), folders, pinned tabs, and favorites in one step. It only reads Arc's sidebar file, and running it again adds just what's missing.
 - **Web Panels & Space Notes (`⌥⌘P`)** — Persistent right-edge mobile/desktop web panels and per-space notes.
 - **Media Controls** — Tab mute indicators, sidebar mini player, and automatic Picture-in-Picture when leaving an active video tab.
-- **Web Extensions** — Support for unpacked folders and `.zip` extensions via `WKWebExtensionController`.
+- **Extensions** — Search and add Firefox add-ons in Settings, or open an extension's page on the Chrome Web Store or addons.mozilla.org and choose **Add to Mira**. Downloads are checked against the store's SHA-256, permissions are shown before anything is added, and updates keep the extension's data. `.zip`, `.crx`, `.xpi` and unpacked folders work too. Extensions that need APIs WebKit doesn't have (such as blocking `webRequest`) are marked.
 - **Share & QR Code (`⇧⌘U`)**, **Screenshot (`⇧⌘2`)**, **Print / PDF (`⌘P`)**, **Copy as Markdown (`⌥⇧⌘C`)**, and **Web Inspector (`⌥⌘I`)**.
 
 ## Requirements

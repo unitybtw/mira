@@ -70,7 +70,8 @@ tabs, the text I'm typing or the video I'm watching; keep tests short and close 
   - `ReaderMode` (article extraction), `ReadAloud` (read aloud + player), `PageTranslator` (Apple's translation engine).
   - `AIAssistant`, `AIProvider`, `PageAgentScript`: local AI (Apple Intelligence / Ollama / LM Studio) and the agent.
   - `PasswordVault` (AES-GCM encrypted vault, key in the Keychain, Touch ID), `PasswordAutofill` (form filling).
-  - `WebPanels` (right-edge web panels + space notes), `MediaCenter`, `ExtensionManager` (WKWebExtension),
+  - `WebPanels` (right-edge web panels + space notes), `MediaCenter`, `ExtensionManager` (WKWebExtension: install, update, permissions),
+    `ExtensionStore` (Firefox/Chrome store search, verified downloads, update checks),
     `QuickAnswers` (calculator, unit conversion, world clock), `SearchSuggestions`.
 - `Views/`
   - `ContentView.swift`: root layout: sidebar, `WebCard`, panels and all overlays (zIndex order lives here).
