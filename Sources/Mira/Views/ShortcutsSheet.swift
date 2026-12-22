@@ -28,6 +28,7 @@ struct ShortcutsSheet: View {
             Shortcut(title: "Switch between tabs", keys: "⌃⇥"),
             Shortcut(title: "Next / previous tab", keys: "⌥⌘↓ ⌥⌘↑"),
             Shortcut(title: "Go to tab 1–9", keys: "⌘1…9"),
+            Shortcut(title: "Select several tabs", keys: "⌘click ⇧click"),
             Shortcut(title: "Pin", keys: "⌘D"),
             Shortcut(title: "Add to favorites", keys: "⇧⌘D"),
             Shortcut(title: "Clear today's tabs", keys: "⇧⌘K"),

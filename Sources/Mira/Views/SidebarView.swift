@@ -67,6 +67,13 @@ struct SidebarView: View {
             .transition(.move(edge: .leading).combined(with: .opacity))
             }
 
+            if store.markedIDs.count > 1, !store.isLibraryVisible {
+                SelectionBar()
+                    .padding(.horizontal, 8)
+                    .padding(.top, 6)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
             if readAloud.isActive {
                 ReadAloudPlayer()
                     .padding(.horizontal, 8)
@@ -405,6 +412,7 @@ private struct FavoriteTile: View {
                 ZStack {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .fill(isHovered ? theme.hoverFill : theme.tileFill)
+                    MarkedFill(tab: tab, cornerRadius: 12)
                     if isSelected {
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .fill(theme.selectedFill)
@@ -427,7 +435,7 @@ private struct FavoriteTile: View {
                 }
             }
             .contentShape(Rectangle())
-            .onTapGesture { store.select(tab) }
+            .onTapGesture { store.click(tab) }
             .onHover { hovering in withAnimation(.easeOut(duration: 0.12)) { isHovered = hovering } }
             .tooltip(tab.title)
             .contextMenu { TabContextMenu(tab: tab) }
@@ -795,8 +803,9 @@ private struct SplitTabRow: View {
         .padding(.horizontal, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .opacity(!isSelected || isFocused ? 1 : 0.55)
+        .background(MarkedFill(tab: tab, cornerRadius: Theme.rowRadius))
         .contentShape(Rectangle())
-        .onTapGesture { store.select(tab) }
+        .onTapGesture { store.click(tab) }
         .contextMenu { TabContextMenu(tab: tab) }
         .tooltip(tab.title)
     }
@@ -1103,12 +1112,13 @@ private struct TabRow: View {
                         .shadow(color: .black.opacity(theme.isLight ? 0.06 : 0.08), radius: 1.5, y: 0.5)
                         .matchedGeometryEffect(id: "selection", in: selection)
                 }
+                MarkedFill(tab: tab, cornerRadius: Theme.rowRadius)
             }
         }
         .contentShape(Rectangle())
         .onTapGesture {
             hoverTask?.cancel()
-            store.select(tab)
+            store.click(tab)
         }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("mira.window")).midY } action: { rowMidY = $0 }
         .onHover { hovering in
@@ -1215,6 +1225,15 @@ private struct TabContextMenu: View {
     @EnvironmentObject private var store: BrowserStore
 
     var body: some View {
+        if store.markedIDs.count > 1, store.markedIDs.contains(tab.id) {
+            MarkedTabsMenu(tabs: store.markedTabs)
+        } else {
+            single
+        }
+    }
+
+    @ViewBuilder
+    private var single: some View {
         Button(tab.isFavorite ? "Remove from Favorites" : "Add to Favorites") { store.toggleFavorite(tab) }
         if !tab.isFavorite {
             Button(tab.isPinned ? "Unpin" : "Pin") { store.togglePin(tab) }
@@ -1282,6 +1301,108 @@ private struct TabContextMenu: View {
         } else {
             Button("Close") { store.close(tab) }
         }
+    }
+}
+
+/// Birlikte seçilen sekmelerin vurgusu: açık sekmenin dolgusundan ince bir çerçeveyle ayrılır.
+private struct MarkedFill: View {
+    let tab: BrowserTab
+    let cornerRadius: CGFloat
+    @EnvironmentObject private var store: BrowserStore
+
+    var body: some View {
+        if store.markedIDs.contains(tab.id) {
+            let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            shape.fill(Color.accentColor.opacity(0.22))
+                .overlay(shape.strokeBorder(Color.accentColor.opacity(0.55), lineWidth: 1))
+                .transition(.opacity)
+        }
+    }
+}
+
+/// Birden çok seçili sekmenin menüsü (sağ tık ve alttaki şerit).
+private struct MarkedTabsMenu: View {
+    let tabs: [BrowserTab]
+    @EnvironmentObject private var store: BrowserStore
+
+    var body: some View {
+        let allPinned = tabs.allSatisfy(\.isPinned)
+        if tabs.count == 2 {
+            Button("Open in Split View") { store.openSplit(tabs[0], tabs[1]) }
+        }
+        Button(allPinned ? "Unpin \(tabs.count) Tabs" : "Pin \(tabs.count) Tabs") { store.pin(tabs, !allPinned) }
+        Menu("Move to Folder") {
+            ForEach(store.currentFolders) { folder in
+                Button(folder.name) { store.move(tabs, toFolder: folder) }
+            }
+            if !store.currentFolders.isEmpty { Divider() }
+            Button("New Folder…") { store.moveToNewFolder(tabs) }
+        }
+        // Gruplar bugünün sekmeleri içindir; sabit sekmeler habersizce çözülmez.
+        if tabs.allSatisfy({ !$0.isPinned && !$0.isFavorite }) {
+            Menu("Move to Group") {
+                ForEach(store.currentGroups) { group in
+                    Button(group.name) { store.move(tabs, toGroup: group) }
+                }
+                if !store.currentGroups.isEmpty { Divider() }
+                Button("New Group…") { store.moveToNewGroup(tabs) }
+            }
+        }
+        if store.spaces.count > 1 {
+            Menu("Move to Space") {
+                ForEach(store.spaces.filter { $0.id != store.currentSpaceID }) { space in
+                    Button(space.name) { store.move(tabs, toSpace: space) }
+                }
+            }
+        }
+        Button("Copy \(tabs.count) Links") { store.copyLinks(of: tabs) }
+        Divider()
+        Button("Close \(tabs.count) Tabs") { store.closeTabs(tabs) }
+    }
+}
+
+/// Birden çok sekme seçiliyken kenar çubuğunun altında çıkan şerit.
+private struct SelectionBar: View {
+    @EnvironmentObject private var store: BrowserStore
+
+    var body: some View {
+        let theme = store.theme
+        let tabs = store.markedTabs
+        HStack(spacing: 2) {
+            Text("\(tabs.count) selected")
+                .font(.system(size: 12, weight: .medium))
+                .monospacedDigit()
+                .contentTransition(.numericText())
+                .lineLimit(1)
+                .padding(.leading, 6)
+            Spacer(minLength: 4)
+            PlayerButton(systemName: "folder.badge.plus", help: "New folder with these tabs") { store.moveToNewFolder(tabs) }
+            Menu { MarkedTabsMenu(tabs: tabs) } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 12))
+                    .frame(width: 26, height: 26)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .tooltip("More actions")
+            Button { store.closeTabs(tabs) } label: {
+                Text("Close")
+                    .font(.system(size: 12, weight: .medium))
+                    .padding(.horizontal, 9)
+                    .frame(height: 24)
+                    .background(theme.hoverFill, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressableStyle(scale: 0.95))
+            .tooltip("Close these tabs (⌘W)")
+        }
+        .padding(.leading, 6)
+        .padding(.trailing, 6)
+        .frame(height: 38)
+        .background(theme.tileFill, in: RoundedRectangle(cornerRadius: Theme.rowRadius, style: .continuous))
     }
 }
 

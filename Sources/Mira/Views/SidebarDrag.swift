@@ -313,7 +313,8 @@ final class SidebarDrag: ObservableObject {
 
     // MARK: - Bırakınca
 
-    func end(_ tab: BrowserTab, at location: CGPoint, store: BrowserStore, cancelled: Bool = false) {
+    func end(_ tab: BrowserTab, at location: CGPoint, store: BrowserStore, cancelled isCancelled: Bool = false) {
+        var cancelled = isCancelled
         guard tabID == tab.id, monitor != nil else { return }
         stopMonitoring()
 
@@ -323,6 +324,7 @@ final class SidebarDrag: ObservableObject {
                 let half = side == .leading
                     ? CGRect(x: webFrame.minX, y: webFrame.minY, width: webFrame.width / 2, height: webFrame.height)
                     : CGRect(x: webFrame.midX, y: webFrame.minY, width: webFrame.width / 2, height: webFrame.height)
+                store.clearMarks()
                 store.dropTabIntoSplit(tab, side: side)
                 withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
                     ghost = CGRect(x: half.midX - ghost.width / 2, y: half.midY - ghost.height / 2,
@@ -336,11 +338,14 @@ final class SidebarDrag: ObservableObject {
             }
             // Bırakılacak yer yoksa kopya kenar çubuğundaki yerine geri uçar.
             withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { isOutside = false }
+            cancelled = true
         } else if !cancelled, let folder = targetFolder {
             store.moveTab(tab, toFolder: folder)
         } else if !cancelled, let group = targetGroup {
             store.moveTab(tab, toGroup: group)
         }
+        // Birlikte seçilen öteki sekmeler de bırakılan yere gelir.
+        if !cancelled, !isOutside { store.gatherMarks(around: tab) }
         if store.splitDropSide != nil {
             withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { store.splitDropSide = nil }
         }
@@ -537,7 +542,7 @@ private struct SidebarDraggable: ViewModifier {
         let isDragged = store.draggingTabID == tab.id
         content
             // Sürüklenirken satırın yerinde boş bir yuva kalır; kopya bırakılınca tam buraya oturur.
-            .opacity(isDragged ? 0 : 1)
+            .opacity(isDragged ? 0 : (store.draggingTabID != nil && store.markedIDs.contains(tab.id) ? 0.4 : 1))
             .background {
                 if isDragged {
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -576,6 +581,18 @@ struct SidebarDragGhost: View {
                     GhostContent(tab: tab, theme: store.theme, isTile: tab.isFavorite && !drag.isOutside,
                                  isCard: drag.isOutside)
                         .frame(width: drag.ghost.width, height: drag.ghost.height)
+                        .overlay(alignment: .topTrailing) {
+                            if store.markedIDs.count > 1, !drag.isOutside {
+                                Text("\(store.markedIDs.count)")
+                                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 6)
+                                    .frame(minWidth: 20, minHeight: 20)
+                                    .background(Color.accentColor, in: Capsule())
+                                    .offset(x: 6, y: -8)
+                            }
+                        }
                         .scaleEffect(drag.isDropping ? 0.85 : (drag.isLifted ? 1.04 : 1))
                         .shadow(color: .black.opacity(lifted ? (store.theme.isLight ? 0.2 : 0.42) : 0),
                                 radius: drag.isOutside ? 20 : (lifted ? 14 : 0), y: lifted ? 7 : 0)

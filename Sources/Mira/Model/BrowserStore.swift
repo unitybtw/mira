@@ -6,9 +6,23 @@ import WebKit
 /// Tüm alanları, sekmeleri, seçimi ve oturum kaydını yöneten merkez.
 @MainActor
 final class BrowserStore: ObservableObject {
-    @Published var tabs: [BrowserTab] = []
+    @Published var tabs: [BrowserTab] = [] {
+        didSet {
+            guard !markedIDs.isEmpty else { return }
+            let gone = markedIDs.subtracting(tabs.map(\.id))
+            if !gone.isEmpty { setMarks(markedIDs.subtracting(gone), anchor: markAnchor) }
+        }
+    }
+    /// Kenar çubuğunda ⌘ ya da ⇧ ile birlikte seçilen sekmeler (`TabSelection.swift`).
+    @Published private(set) var markedIDs: Set<UUID> = []
+    /// ⇧ ile seçilen aralığın başladığı sekme.
+    private(set) var markAnchor: UUID?
+    /// Sürükleme başladığı andaki sıra: sürüklerken satırlar yer değiştirse de seçim kendi sırasını korur.
+    private(set) var dragOrder: [UUID] = []
     @Published private(set) var spaces: [Space]
-    @Published private(set) var currentSpaceID: UUID
+    @Published private(set) var currentSpaceID: UUID {
+        didSet { if oldValue != currentSpaceID { setMarks([], anchor: nil) } }
+    }
     /// Alan değişirken yeni içeriğin hangi kenardan geleceği.
     @Published private(set) var spaceTransitionEdge: Edge = .trailing
     @Published var selectedID: UUID? {
@@ -20,6 +34,7 @@ final class BrowserStore: ObservableObject {
             }
             selectedTab?.lastActive = Date()
             if oldValue != selectedID {
+                setMarks([], anchor: nil)
                 let previous = oldValue.flatMap { old in tabs.first { $0.id == old } }
                 previous?.lastActive = Date()
                 previous?.captureThumbnail()
@@ -305,6 +320,25 @@ final class BrowserStore: ObservableObject {
         }
     }
 
+    func setMarks(_ ids: Set<UUID>, anchor: UUID?) {
+        markAnchor = ids.isEmpty ? nil : anchor
+        if markedIDs != ids { withAnimation(.easeOut(duration: 0.12)) { markedIDs = ids } }
+    }
+
+    /// Birden çok sekmeyi kapatır. Sıradaki sekme önce seçilir; yoksa birazdan kapanacak komşular boşuna yüklenir.
+    func closeTabs(_ list: [BrowserTab]) {
+        guard !list.isEmpty else { return }
+        // Sabit sekmeler listede kalır; yalnızca gerçekten kapananlar geri getirilir.
+        let closing = list.filter { !$0.isPinned && !$0.isFavorite }
+        let batch = recordClosing(closing) {
+            leaveSelection(of: list)
+            list.filter { $0.isPinned || $0.isFavorite }.forEach(close)
+            removeTogether(closing)
+        }
+        clearMarks()
+        showToast(list.count == 1 ? "Closed 1 tab" : "Closed \(list.count) tabs", icon: "xmark.square", undoing: batch)
+    }
+
     /// Açık sekme bu listedeyse listede olmayan en yakın sekmeye geçer.
     func leaveSelection(of list: [BrowserTab]) {
         let ids = Set(list.map(\.id))
@@ -318,6 +352,11 @@ final class BrowserStore: ObservableObject {
             if isLeaving { selectedID = next }
         }
         suppressesAutoPiP = false
+    }
+
+    func addGroup(_ group: TabGroup, then fill: () -> Void) {
+        groups.append(group)
+        fill()
     }
 
     /// Birden çok sekmeyi listeden tek adımda kaldırır; tek tek kaldırmak arayüzü her sekmede yeniden hesaplatıyordu.
@@ -416,6 +455,8 @@ final class BrowserStore: ObservableObject {
         if peekTab != nil { closePeek(); return }
         // Komut çubuğu açıkken ⌘W arkadaki sekmeyi değil çubuğu kapatır.
         if isPaletteVisible, selectedTab != nil { hidePalette(); return }
+        // Birden çok sekme seçiliyken ⌘W hepsini kapatır.
+        if markedTabs.count > 1 { closeTabs(markedTabs); return }
         if let selectedTab { close(selectedTab) }
     }
 
@@ -1104,7 +1145,7 @@ final class BrowserStore: ObservableObject {
     }
 
     /// İçinde sekme kalmamış bugünkü grupları temizler.
-    private func pruneEmptyGroups() {
+    func pruneEmptyGroups() {
         let activeIDs = Set(tabs.compactMap { !$0.isFavorite && !$0.isPinned ? $0.groupID : nil })
         groups.removeAll { !activeIDs.contains($0.id) }
     }
@@ -1883,6 +1924,9 @@ final class BrowserStore: ObservableObject {
     @Published var draggingTabID: UUID? {
         didSet {
             // Sürükleme başlarken sekme önizleme kartı kapanır.
+            if let draggingTabID, oldValue == nil {
+                if markedIDs.contains(draggingTabID) { dragOrder = markedTabs.map(\.id) } else { clearMarks() }
+            }
             if draggingTabID != nil, tabHover != nil { tabHoverEndTask?.cancel(); tabHover = nil }
         }
     }
@@ -2057,6 +2101,12 @@ final class BrowserStore: ObservableObject {
                 guard let self else { return false }
                 if self.handleSwitcherKey(event) { return true }
                 if self.handleZoomKey(event) { return true }
+                // Esc çoklu seçimi bırakır (ad yazılırken ya da çubuk açıkken onlara kalır).
+                if event.window?.identifier?.rawValue == "MiraMain", event.keyCode == 53, !self.markedIDs.isEmpty,
+                   !self.isPaletteVisible, !self.isFindVisible, self.renamingID == nil, self.draggingTabID == nil {
+                    self.clearMarks()
+                    return true
+                }
                 guard event.window?.identifier?.rawValue == "MiraMain",
                       event.keyCode == 53, self.peekTab != nil, !self.isPaletteVisible else { return false }
                 self.closePeek()
