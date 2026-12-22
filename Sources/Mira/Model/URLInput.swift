@@ -7,12 +7,19 @@ enum URLInput {
     static func isLikelyURL(_ raw: String) -> Bool {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !text.contains(" ") else { return false }
-        if let scheme = URL(string: text)?.scheme?.lowercased(), knownSchemes.contains(scheme) {
-            return true
+        if let url = URL(string: text), let scheme = url.scheme?.lowercased(), knownSchemes.contains(scheme) {
+            if scheme == "http" || scheme == "https" {
+                return !(url.host()?.isEmpty ?? true)
+            }
+            return text.count > scheme.count + 1
         }
-        if text.hasPrefix("localhost") || text.hasPrefix("127.0.0.1") { return true }
-        let host = text.split(separator: "/").first.map(String.init) ?? text
-        return host.contains(".") && !host.hasPrefix(".") && !host.hasSuffix(".")
+        let authority = text.split(separator: "/", maxSplits: 1).first.map(String.init) ?? text
+        let host = stripPort(authority).lowercased()
+        if host == "localhost" || isIPv4(host) { return true }
+        guard host.contains("."), !host.hasPrefix("."), !host.hasSuffix("."), !host.contains("..") else { return false }
+        let labels = host.split(separator: ".")
+        guard let tld = labels.last, tld.count >= 2, tld.allSatisfy(\.isLetter) else { return false }
+        return true
     }
 
     @MainActor
@@ -22,12 +29,34 @@ enum URLInput {
             if let url = URL(string: text), let scheme = url.scheme?.lowercased(), knownSchemes.contains(scheme) {
                 return url
             }
-            let isLocal = text.hasPrefix("localhost") || text.hasPrefix("127.0.0.1")
-            if let url = URL(string: (isLocal ? "http://" : "https://") + text) {
+            let authority = text.split(separator: "/", maxSplits: 1).first.map(String.init) ?? text
+            let host = stripPort(authority).lowercased()
+            let scheme = isLocalHost(host) ? "http://" : "https://"
+            if let url = URL(string: scheme + text) {
                 return url
             }
         }
         return searchURL(for: text)
+    }
+
+    private static func stripPort(_ authority: String) -> String {
+        guard let colon = authority.lastIndex(of: ":"),
+              authority[authority.index(after: colon)...].allSatisfy(\.isNumber) else { return authority }
+        return String(authority[..<colon])
+    }
+
+    private static func isIPv4(_ host: String) -> Bool {
+        let parts = host.split(separator: ".")
+        return parts.count == 4 && parts.allSatisfy { UInt8($0) != nil }
+    }
+
+    private static func isLocalHost(_ host: String) -> Bool {
+        if host == "localhost" || host.hasSuffix(".local") { return true }
+        let parts = host.split(separator: ".").compactMap { Int($0) }
+        guard parts.count == 4 else { return false }
+        return parts[0] == 127 || parts[0] == 10
+            || (parts[0] == 192 && parts[1] == 168)
+            || (parts[0] == 172 && (16...31).contains(parts[1]))
     }
 
     @MainActor

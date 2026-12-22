@@ -307,10 +307,10 @@ struct OnboardingView: View {
                         done: imported["file"] != nil,
                         theme: theme
                     ) {
-                        let before = BookmarkStore.shared.bookmarks.count
-                        store.importBookmarksFromFile()
-                        withAnimation(BrowserStore.spring) {
-                            imported["file"] = max(0, BookmarkStore.shared.bookmarks.count - before)
+                        if let count = store.importBookmarksFromFile() {
+                            withAnimation(BrowserStore.spring) {
+                                imported["file"] = count
+                            }
                         }
                     }
                 }

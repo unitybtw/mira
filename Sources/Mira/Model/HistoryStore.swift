@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 struct HistoryEntry: Codable, Identifiable {
@@ -31,6 +32,9 @@ final class HistoryStore: ObservableObject {
         if let data = try? Data(contentsOf: fileURL),
            let saved = try? JSONDecoder().decode([HistoryEntry].self, from: data) {
             entries = Dictionary(saved.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        }
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.saveNow() }
         }
     }
 
@@ -74,7 +78,7 @@ final class HistoryStore: ObservableObject {
     func clear() {
         objectWillChange.send()
         entries.removeAll()
-        scheduleSave()
+        saveNow()
     }
 
     /// Geçmiş sayfası için: en yeni ziyaret başta; metin verilirse başlıkta ya da adreste arar.
@@ -89,14 +93,14 @@ final class HistoryStore: ObservableObject {
     func remove(_ entry: HistoryEntry) {
         objectWillChange.send()
         entries.removeValue(forKey: entry.id)
-        scheduleSave()
+        saveNow()
     }
 
     /// Belli bir zamandan beri ziyaret edilenleri siler (son bir saat, bugün…).
     func remove(since date: Date) {
         objectWillChange.send()
         entries = entries.filter { $0.value.lastVisit < date }
-        scheduleSave()
+        saveNow()
     }
 
     private func trim() {
@@ -104,13 +108,19 @@ final class HistoryStore: ObservableObject {
         entries = Dictionary(keep.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
+    func saveNow() {
+        saveTask?.cancel()
+        saveTask = nil
+        let data = try? JSONEncoder().encode(Array(entries.values))
+        try? data?.write(to: fileURL, options: .atomic)
+    }
+
     private func scheduleSave() {
         saveTask?.cancel()
         saveTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(2))
             guard !Task.isCancelled, let self else { return }
-            let data = try? JSONEncoder().encode(Array(self.entries.values))
-            try? data?.write(to: self.fileURL, options: .atomic)
+            self.saveNow()
         }
     }
 }

@@ -1267,7 +1267,7 @@ final class BrowserStore: ObservableObject {
     func openBookmark(_ bookmark: Bookmark, inNewTab: Bool = true) {
         if !inNewTab, let tab = selectedTab {
             tab.load(bookmark.url)
-        } else if let open = tabs.first(where: { $0.displayURL == bookmark.url }) {
+        } else if let open = tabs.first(where: { ($0.spaceID == currentSpaceID || $0.isFavorite) && $0.displayURL == bookmark.url }) {
             select(open)
         } else {
             openTab(url: bookmark.url)
@@ -1279,14 +1279,16 @@ final class BrowserStore: ObservableObject {
         showToast(count > 0 ? "\(source.name): imported \(count) bookmarks" : "\(source.name): no new bookmarks", icon: "square.and.arrow.down")
     }
 
-    func importBookmarksFromFile() {
+    @discardableResult
+    func importBookmarksFromFile() -> Int? {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.html]
         panel.message = "Choose a bookmarks file (.html) exported from Safari, Firefox or Chrome"
         panel.prompt = "Import"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
         let count = BookmarkStore.shared.importHTML(from: url)
         showToast(count > 0 ? "Imported \(count) bookmarks" : "No new bookmarks in the file", icon: "square.and.arrow.down")
+        return count
     }
 
     func exportBookmarks() {

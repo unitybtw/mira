@@ -72,12 +72,18 @@ final class BookmarkStore: ObservableObject {
 
     // MARK: - Değişiklikler
 
+    private static func cleanFolder(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        return trimmed
+    }
+
     @discardableResult
     func add(title: String, url: URL, folder: String? = nil, atEnd: Bool = false) -> Bookmark? {
         guard let scheme = url.scheme?.lowercased(), ["http", "https", "file"].contains(scheme) else { return nil }
         if let existing = bookmark(for: url) { return existing }
-        let bookmark = Bookmark(title: title, url: url, folder: folder)
-        if let folder { addFolder(folder) }
+        let clean = Self.cleanFolder(folder)
+        let bookmark = Bookmark(title: title, url: url, folder: clean)
+        if let clean, !folders.contains(clean) { folders.append(clean) }
         if atEnd { bookmarks.append(bookmark) } else { bookmarks.insert(bookmark, at: 0) }
         save()
         return bookmark
@@ -97,8 +103,9 @@ final class BookmarkStore: ObservableObject {
 
     func move(_ bookmark: Bookmark, to folder: String?) {
         guard let index = bookmarks.firstIndex(where: { $0.id == bookmark.id }) else { return }
-        if let folder { addFolder(folder) }
-        bookmarks[index].folder = folder
+        let clean = Self.cleanFolder(folder)
+        if let clean, !folders.contains(clean) { folders.append(clean) }
+        bookmarks[index].folder = clean
         save()
     }
 
@@ -153,12 +160,20 @@ final class BookmarkStore: ObservableObject {
         guard let data = try? Data(contentsOf: file),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let roots = json["roots"] as? [String: Any] else { return 0 }
+        var seen = Set(bookmarks.map { Self.key($0.url) })
+        var folderSet = Set(folders)
         var added = 0
         func walk(_ node: [String: Any], folder: String?) {
             if node["type"] as? String == "url" {
                 if let text = node["url"] as? String, let url = URL(string: text),
-                   bookmark(for: url) == nil, add(title: node["name"] as? String ?? "", url: url, folder: folder, atEnd: true) != nil {
-                    added += 1
+                   let scheme = url.scheme?.lowercased(), ["http", "https", "file"].contains(scheme) {
+                    let k = Self.key(url)
+                    if seen.insert(k).inserted {
+                        let clean = Self.cleanFolder(folder)
+                        if let clean, folderSet.insert(clean).inserted { folders.append(clean) }
+                        bookmarks.append(Bookmark(title: node["name"] as? String ?? "", url: url, folder: clean))
+                        added += 1
+                    }
                 }
             }
             for child in node["children"] as? [[String: Any]] ?? [] {
@@ -169,6 +184,7 @@ final class BookmarkStore: ObservableObject {
         for key in ["bookmark_bar", "other", "synced"] {
             if let root = roots[key] as? [String: Any] { walk(root, folder: source) }
         }
+        if added > 0 { save() }
         return added
     }
 
@@ -178,6 +194,8 @@ final class BookmarkStore: ObservableObject {
     /// Safari, Firefox, Chrome'un "HTML olarak dışa aktar" dosyası (Netscape biçimi).
     func importHTML(from file: URL) -> Int {
         guard let html = try? String(contentsOf: file, encoding: .utf8) else { return 0 }
+        var seen = Set(bookmarks.map { Self.key($0.url) })
+        var folderSet = Set(folders)
         var added = 0
         var stack: [String] = []
         var pendingFolder: String?
@@ -195,12 +213,19 @@ final class BookmarkStore: ObservableObject {
                 pendingFolder = nil
             } else if lower.hasPrefix("/dl") {
                 if !stack.isEmpty { stack.removeLast() }
-            } else if lower.hasPrefix("a "), let href = Self.attribute("href", in: tag), let url = URL(string: href) {
+            } else if lower.hasPrefix("a "), let href = Self.attribute("href", in: tag), let url = URL(string: href),
+                      let scheme = url.scheme?.lowercased(), ["http", "https", "file"].contains(scheme) {
                 let title = Self.decode(scanner.scanUpToString("</") ?? "")
-                let folder = stack.last.map { "Imported › \($0)" } ?? "Imported"
-                if bookmark(for: url) == nil, add(title: title, url: url, folder: folder, atEnd: true) != nil { added += 1 }
+                let folder = Self.cleanFolder(stack.last.map { "Imported › \($0)" } ?? "Imported")
+                let k = Self.key(url)
+                if seen.insert(k).inserted {
+                    if let folder, folderSet.insert(folder).inserted { folders.append(folder) }
+                    bookmarks.append(Bookmark(title: title, url: url, folder: folder))
+                    added += 1
+                }
             }
         }
+        if added > 0 { save() }
         return added
     }
 
