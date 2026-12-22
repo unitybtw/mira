@@ -6,13 +6,23 @@ struct TabSwitcher: View {
     @Namespace private var highlight
 
     var body: some View {
-        HStack(spacing: 4) {
-            ForEach(Array(store.switcherTabs.enumerated()), id: \.element.id) { index, tab in
-                SwitcherTile(tab: tab, isSelected: index == store.switcherIndex, highlight: highlight)
-                    .onTapGesture { store.commitSwitcher(at: index) }
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(spacing: 4) {
+                    ForEach(Array(store.switcherTabs.enumerated()), id: \.element.id) { index, tab in
+                        SwitcherTile(tab: tab, isSelected: index == store.switcherIndex, highlight: highlight)
+                            .id(index)
+                            .onTapGesture { store.commitSwitcher(at: index) }
+                    }
+                }
+                .padding(10)
+            }
+            .scrollIndicators(.never)
+            .fixedSize(horizontal: false, vertical: true)
+            .onChange(of: store.switcherIndex) {
+                withAnimation(.easeOut(duration: 0.14)) { proxy.scrollTo(store.switcherIndex, anchor: .center) }
             }
         }
-        .padding(10)
         .glassBackground(cornerRadius: 24)
         .shadow(color: .black.opacity(0.22), radius: 30, y: 12)
         .padding(40)

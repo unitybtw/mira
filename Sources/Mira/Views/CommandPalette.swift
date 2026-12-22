@@ -6,6 +6,10 @@ struct CommandPalette: View {
     @ObservedObject private var suggestions = SearchSuggestions.shared
     @ViewState private var query = ""
     @ViewState private var highlighted = 0
+    /// Klavyeyle gezinince artar; liste yalnızca o zaman kaydırılır.
+    @ViewState private var keyboardMoves = 0
+    /// Son klavye hareketindeki imleç yeri: liste duran farenin altından kayınca vurgu fareye kaçmasın.
+    @ViewState private var parkedMouse: CGPoint?
     /// Boş kutuda ↓ ile açık sekmeler ve komutlar gösterilir; yoksa yalnızca küçük arama hapı.
     @ViewState private var showsDefaults = false
     @FocusState private var isFocused: Bool
@@ -417,34 +421,46 @@ struct CommandPalette: View {
             .padding(.horizontal, 20)
             .frame(height: 52)
 
-            // Sonuçlar: satırlar anında güncellenir, yalnızca kutunun yüksekliği tek bir yayla açılıp kapanır
-            // (Spotlight gibi). Her tuşta satırları ayrı ayrı canlandırmak takılma hissi veriyordu.
+            // Sonuçlar: satırlar anında güncellenir, yükseklik pencereden taşmaması için kaydırılabilir sınırlıdır.
             VStack(alignment: .leading, spacing: 0) {
                 Rectangle().fill(.primary.opacity(0.08)).frame(height: 1)
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(currentSections.enumerated()), id: \.element.id) { sectionIndex, section in
-                        if let title = section.title {
-                            Text(title.uppercased(with: Locale(identifier: "en")))
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .tracking(0.6)
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 14)
-                                .padding(.top, 10)
-                                .padding(.bottom, 4)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(currentSections.enumerated()), id: \.element.id) { sectionIndex, section in
+                                if let title = section.title {
+                                    Text(title.uppercased(with: Locale(identifier: "en")))
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                        .tracking(0.6)
+                                        .foregroundStyle(.secondary)
+                                        .padding(.horizontal, 14)
+                                        .padding(.top, 10)
+                                        .padding(.bottom, 4)
+                                }
+                                ForEach(Array(section.items.enumerated()), id: \.element.id) { itemIndex, item in
+                                    let index = offsets[sectionIndex] + itemIndex
+                                    row(item, isHighlighted: index == highlighted)
+                                        .id(index)
+                                        .onTapGesture { run(item) }
+                                        .onHover { if $0, highlighted != index, NSEvent.mouseLocation != parkedMouse { withAnimation(Self.highlightSpring) { highlighted = index } } }
+                                }
+                            }
                         }
-                        ForEach(Array(section.items.enumerated()), id: \.element.id) { itemIndex, item in
-                            let index = offsets[sectionIndex] + itemIndex
-                            row(item, isHighlighted: index == highlighted)
-                                .onTapGesture { run(item) }
-                                .onHover { if $0, highlighted != index { withAnimation(Self.highlightSpring) { highlighted = index } } }
+                        .padding(8)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
+                    }
+                    .scrollIndicators(.hidden)
+                    // Fareyle vurgulanan satır zaten görünür. Onu ortaya kaydırmak satırları imlecin altından
+                    // kaçırıyor, yeni satır vurgulanıyor ve liste kendi kendine kayıyordu.
+                    .onChange(of: query) { proxy.scrollTo(0, anchor: .bottom) }
+                    .onChange(of: keyboardMoves) {
+                        if highlighted >= 0 {
+                            withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(highlighted) }
                         }
                     }
                 }
-                .padding(8)
             }
-            .fixedSize(horizontal: false, vertical: true)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
-            .frame(height: hasResults ? listHeight : 0, alignment: .top)
+            .frame(height: hasResults ? min(listHeight + 1, 440) : 0, alignment: .top)
             .opacity(hasResults ? 1 : 0)
             .clipped()
             .animation(Self.heightSpring, value: listHeight)
@@ -582,6 +598,8 @@ struct CommandPalette: View {
         }
         let count = flatItems.count
         guard count > 0 else { return }
+        parkedMouse = NSEvent.mouseLocation
+        keyboardMoves += 1
         withAnimation(Self.highlightSpring) {
             highlighted = highlighted < 0 ? (delta > 0 ? 0 : count - 1) : (highlighted + delta + count) % count
         }
