@@ -190,7 +190,7 @@ final class AIAssistant: ObservableObject {
                     self.update(reply.id) { $0.text = "The model returned an empty response."; $0.isError = true }
                 }
             } catch is CancellationError {
-                self.update(reply.id) { if $0.text.isEmpty { $0.text = "Durduruldu." } }
+                self.update(reply.id) { if $0.text.isEmpty { $0.text = "Stopped." } }
             } catch {
                 self.update(reply.id) { $0.text = error.localizedDescription; $0.isError = true }
             }
@@ -418,7 +418,7 @@ final class AIAssistant: ObservableObject {
             conclude(itemID, "I reached the \(maxSteps)-step limit without finishing. The page is open; you can continue from where I left off or split the task into smaller parts.", isError: true)
         } catch is CancellationError {
             update(itemID) { item in item.steps.removeAll { $0.state == .running } }
-            conclude(itemID, "Durduruldu.")
+            conclude(itemID, "Stopped.")
         } catch {
             log.add("ERROR", error.localizedDescription)
             update(itemID) { item in item.steps.removeAll { $0.state == .running } }

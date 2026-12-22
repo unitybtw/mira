@@ -215,7 +215,7 @@ private struct ReadingRow: View {
                         .foregroundStyle(theme.secondaryForeground)
                         .lineLimit(2)
                 }
-                Text([item.host, item.minutes.map { "\($0) dk" }].compactMap { $0 }.joined(separator: " · "))
+                Text([item.host, item.minutes.map { "\($0) min" }].compactMap { $0 }.joined(separator: " · "))
                     .font(.system(size: 10.5))
                     .foregroundStyle(theme.secondaryForeground.opacity(0.8))
             }
@@ -541,7 +541,7 @@ private struct BookmarkRow: View {
         }
         .overlay(alignment: .leading) {
             if isEditing {
-                TextField("Ad", text: $draft)
+                TextField("Name", text: $draft)
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: 12.5))
                     .focused($isFocused)

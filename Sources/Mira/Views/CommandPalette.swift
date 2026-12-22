@@ -218,7 +218,7 @@ struct CommandPalette: View {
         let siteURL = URL(string: "https://" + (entry.url.host() ?? host)) ?? entry.url
         return Item(id: "site-\(host)", kind: .navigate(siteURL), title: host,
                     subtitle: entry.title.isEmpty ? "Go to site" : entry.title,
-                    hint: "Git ↵", completion: host, emphasizesCompletion: true, faviconURL: siteURL)
+                    hint: "Go ↵", completion: host, emphasizesCompletion: true, faviconURL: siteURL)
     }
 
     private var availableActions: [Item] {
@@ -407,7 +407,7 @@ struct CommandPalette: View {
                     }
                 HStack(spacing: 4) {
                     KeyCap("↓")
-                    Text("sekmeler")
+                    Text("tabs")
                 }
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.tertiary)

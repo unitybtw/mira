@@ -63,7 +63,7 @@ final class TabOrganizer: ObservableObject {
                     .object(
                         name: "TabGroupItem",
                         properties: [
-                            .init(name: "name", description: "Short Turkish group name (1-3 words, Title Case, no emojis).", schema: .string),
+                            .init(name: "name", description: "Short English group name (1-3 words, Title Case, no emojis).", schema: .string),
                             .init(name: "category", description: "Best matching icon category for this group.", schema: .oneOf(name: "Category", values: categories)),
                             .init(name: "tabs", description: "List of 1-based tab numbers belonging to this group.", schema: .array(.integer)),
                         ]
@@ -76,7 +76,7 @@ final class TabOrganizer: ObservableObject {
     private static let namingSchema: AIStructuredSchema = .object(
         name: "GroupName",
         properties: [
-            .init(name: "name", description: "Short Turkish name summarizing these tabs (1-3 words, Title Case, no emojis).", schema: .string),
+            .init(name: "name", description: "Short English name summarizing these tabs (1-3 words, Title Case, no emojis).", schema: .string),
             .init(name: "category", description: "Best matching icon category for these tabs.", schema: .oneOf(name: "Category", values: categories)),
         ]
     )
@@ -248,14 +248,14 @@ final class TabOrganizer: ObservableObject {
         namingTask = Task { [weak self] in
             guard let self else { return }
             defer {
-                withAnimation(BrowserStore.snappy) {
-                    if self.namingID == id { self.namingID = nil }
+                if self.namingID == id {
+                    withAnimation(BrowserStore.snappy) { self.namingID = nil }
+                    self.namingTask = nil
                 }
-                self.namingTask = nil
             }
             do {
                 let client = try await AISettings.shared.makeClient()
-                let prompt = "TABS:\n" + summaries.map(\.line).joined(separator: "\n") + "\n\nSuggest the best short Turkish name:"
+                let prompt = "TABS:\n" + summaries.map(\.line).joined(separator: "\n") + "\n\nSuggest the best short English name:"
                 let data = try await client.structured(
                     [AIMessage(role: .system, content: Self.namingInstructions),
                      AIMessage(role: .user, content: prompt)],
@@ -309,7 +309,7 @@ final class TabOrganizer: ObservableObject {
 
     private static func organizePrompt(for summaries: [TabSummary]) -> String {
         let list = summaries.map(\.line).joined(separator: "\n")
-        return "OPEN TABS (\(summaries.count)):\n\(list)\n\nGroup the related tabs in Turkish:"
+        return "OPEN TABS (\(summaries.count)):\n\(list)\n\nGroup the related tabs in English:"
     }
 
     private static func cleanHost(_ url: URL?) -> String {
@@ -399,10 +399,10 @@ final class TabOrganizer: ObservableObject {
                    hosts: ["github.com", "gitlab.com", "stackoverflow.com", "developer.apple.com", "swift.org", "npmjs.com", "pypi.org", "docs.rs", "crates.io", "vercel.com", "localhost"]),
         DomainRule(name: "AI", icon: "sparkles",
                    hosts: ["chatgpt.com", "openai.com", "claude.ai", "anthropic.com", "gemini.google.com", "perplexity.ai", "huggingface.co", "ollama.com"]),
-        DomainRule(name: "Video", icon: "play.rectangle",
-                   hosts: ["youtube.com", "youtu.be", "vimeo.com", "twitch.tv", "netflix.com", "primevideo.com", "disneyplus.com"]),
         DomainRule(name: "Music", icon: "music.note",
                    hosts: ["spotify.com", "music.apple.com", "music.youtube.com", "soundcloud.com"]),
+        DomainRule(name: "Video", icon: "play.rectangle",
+                   hosts: ["youtube.com", "youtu.be", "vimeo.com", "twitch.tv", "netflix.com", "primevideo.com", "disneyplus.com"]),
         DomainRule(name: "Shopping", icon: "bag",
                    hosts: ["trendyol.com", "hepsiburada.com", "amazon.com", "amazon.com.tr", "n11.com", "sahibinden.com", "ebay.com", "etsy.com"]),
         DomainRule(name: "Social", icon: "bubble.left.and.bubble.right",

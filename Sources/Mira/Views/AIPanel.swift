@@ -158,7 +158,7 @@ private struct WelcomeView: View {
                     .scaleEffect(appeared ? 1 : 0.7)
                     .opacity(appeared ? 1 : 0)
 
-                Text(assistant.mode == .chat ? "Merhaba, ben Mira" : "Tell me the task and I'll do it")
+                Text(assistant.mode == .chat ? "Hi, I'm Mira" : "Tell me the task and I'll do it")
                     .font(.system(size: 19, weight: .semibold))
                     .padding(.top, 16)
                 Text(assistant.mode == .chat
