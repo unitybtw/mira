@@ -97,38 +97,93 @@ struct BrowserCommands: Commands {
         MiniWindows.shared.keyTab ?? store.selectedTab
     }
 
+    private var hasPage: Bool { activeTab?.displayURL != nil }
+    private var hasMainPage: Bool { store.selectedTab?.displayURL != nil }
+
     var body: some Commands {
         CommandGroup(replacing: .appSettings) {
             Button("Settings…") { SettingsOpener.shared.open() }
                 .keyboardShortcut(",", modifiers: .command)
         }
+        fileAndEditCommands
+        viewCommands
+        historyMenu
+        bookmarksMenu
+        spacesMenu
+        tabMenu
+        toolsMenu
+        CommandGroup(replacing: .help) {
+            Button("Keyboard Shortcuts") { store.toggleShortcuts() }
+                .keyboardShortcut("/")
+        }
+    }
+
+    @CommandsBuilder
+    private var fileAndEditCommands: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Tab") { store.toggleNewTabPalette() }
                 .keyboardShortcut("t")
             Button("New Private Window") { MiniWindows.shared.openPrivate(store: store) }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
-            Button("Reopen Closed Tab") { store.reopenClosedTab() }
-                .keyboardShortcut("t", modifiers: [.command, .shift])
+            Button("New Tab in Split View") { store.openSplitWithNewTab() }
+                .keyboardShortcut("=", modifiers: [.control, .shift])
+            Button("Open Address…") { store.showPalette(editCurrentTab: true) }
+                .keyboardShortcut("l")
             Divider()
             Button("Close Tab") { store.closeSelectedTab() }
                 .keyboardShortcut("w")
         }
-
         CommandGroup(replacing: .printItem) {
+            Button("Share and QR Code…") { store.share(store.selectedTab) }
+                .keyboardShortcut("u", modifiers: [.command, .shift])
+                .disabled(!hasMainPage)
+            Button("Take Screenshot") { store.captureScreenshot(of: activeTab) }
+                .keyboardShortcut("2", modifiers: [.command, .shift])
+                .disabled(!hasPage)
             Button("Print…") { activeTab?.printPage() }
                 .keyboardShortcut("p")
                 .disabled(activeTab == nil)
         }
-
-        CommandGroup(replacing: .help) {
-            Button("Keyboard Shortcuts") { store.toggleShortcuts() }
-                .keyboardShortcut("/")
+        CommandGroup(after: .pasteboard) {
+            Divider()
+            Button("Copy Link") { store.copyLink(of: activeTab) }
+                .keyboardShortcut("c", modifiers: [.command, .shift])
+                .disabled(!hasPage)
+            Button("Copy as Markdown Link") { store.copyMarkdownLink(of: activeTab) }
+                .keyboardShortcut("c", modifiers: [.command, .shift, .option])
+                .disabled(!hasPage)
         }
+        CommandGroup(after: .textEditing) {
+            Divider()
+            Button("Find on Page") { store.showFind() }
+                .keyboardShortcut("f")
+            Button("Find Next") { store.find() }
+                .keyboardShortcut("g")
+                .disabled(!store.isFindVisible)
+            Button("Find Previous") { store.find(backwards: true) }
+                .keyboardShortcut("g", modifiers: [.command, .shift])
+                .disabled(!store.isFindVisible)
+        }
+    }
+
+    @CommandsBuilder
+    private var viewCommands: some Commands {
         CommandGroup(before: .sidebar) {
+            Button("Reload") { activeTab?.reload() }
+                .keyboardShortcut("r")
+                .disabled(!hasPage)
+            Button("Reload Without Cache") { activeTab?.reloadIgnoringCache() }
+                .keyboardShortcut("r", modifiers: [.command, .control])
+                .disabled(!hasPage)
+            Divider()
             Button("Toggle Sidebar") { store.toggleSidebar() }
                 .keyboardShortcut("s")
             Button("Library") { store.toggleLibrary() }
                 .keyboardShortcut("l", modifiers: [.command, .shift])
+            Button("Downloads") { store.showLibrary(.downloads) }
+                .keyboardShortcut("j", modifiers: [.command, .shift])
+            Button("Notes and Web Panels") { WebPanels.shared.toggle() }
+                .keyboardShortcut("p", modifiers: [.command, .option])
             Divider()
             Button("Zoom In") { activeTab?.zoom(by: 0.1) }
                 .keyboardShortcut("=")
@@ -137,8 +192,81 @@ struct BrowserCommands: Commands {
             Button("Actual Size") { activeTab?.resetZoom() }
                 .keyboardShortcut("0")
             Divider()
+            Button("Reader Mode") { store.toggleReader(store.selectedTab) }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
+                .disabled(!hasMainPage)
+            Button("Read Page Aloud") { ReadAloud.shared.toggle(store.selectedTab) }
+                .keyboardShortcut("r", modifiers: [.command, .option])
+                .disabled(!hasMainPage)
+            Button("Translate Page / Show Original") { store.toggleTranslation(activeTab) }
+                .keyboardShortcut("t", modifiers: [.command, .option])
+                .disabled(!hasPage)
+            Divider()
+            Button("Dark Mode on This Site") { store.toggleSiteDarkMode(store.selectedTab) }
+                .keyboardShortcut("n", modifiers: [.command, .option])
+                .disabled(!hasMainPage)
+            Button("Boost…") { store.toggleBoost(store.selectedTab) }
+                .keyboardShortcut("b", modifiers: [.command, .shift])
+                .disabled(!hasMainPage)
+            Button("Hide Element on Page…") { store.startZapping(store.selectedTab) }
+                .keyboardShortcut("x", modifiers: [.command, .option])
+                .disabled(!hasMainPage)
+            Divider()
         }
+    }
 
+    @CommandsBuilder
+    private var historyMenu: some Commands {
+        CommandMenu("History") {
+            Button("Back") { activeTab?.goBack() }
+                .keyboardShortcut("[")
+            Button("Forward") { activeTab?.goForward() }
+                .keyboardShortcut("]")
+            Button("Go to Pinned URL") {
+                if let tab = store.selectedTab, tab.isAwayFromPinnedURL { tab.returnToPinnedURL() }
+            }
+            .disabled(!(store.selectedTab?.isAwayFromPinnedURL ?? false))
+            Divider()
+            Button("Reopen Closed Tab") { store.reopenClosedTab() }
+                .keyboardShortcut("t", modifiers: [.command, .shift])
+                .disabled(!store.canReopenTab)
+            Menu("Recently Closed") {
+                ForEach(store.archive.prefix(12)) { entry in
+                    Button(Self.menuTitle(entry)) { store.restore(entry) }
+                }
+            }
+            .disabled(store.archive.isEmpty)
+            Divider()
+            Button("Show All History") { store.showLibrary(.history) }
+                .keyboardShortcut("y")
+        }
+    }
+
+    private static func menuTitle(_ entry: ArchivedTab) -> String {
+        let title = entry.title.isEmpty ? (entry.url.host() ?? entry.url.absoluteString) : entry.title
+        return title.count > 56 ? String(title.prefix(55)) + "…" : title
+    }
+
+    @CommandsBuilder
+    private var bookmarksMenu: some Commands {
+        CommandMenu("Bookmarks") {
+            Button("Add / Remove Bookmark") { store.toggleBookmark(activeTab) }
+                .keyboardShortcut("d", modifiers: [.command, .option])
+                .disabled(!hasPage)
+            Button("Show Bookmarks") { store.showBookmarks() }
+                .keyboardShortcut("b", modifiers: [.command, .option])
+            Divider()
+            Button("Add to Reading List") { store.addToReadingList(activeTab) }
+                .keyboardShortcut("l", modifiers: [.command, .option])
+                .disabled(!hasPage)
+            Button("Show Reading List") { store.showLibrary(.readingList) }
+            Divider()
+            Button("Import from Arc…") { Task { await store.importFromArc() } }
+        }
+    }
+
+    @CommandsBuilder
+    private var spacesMenu: some Commands {
         CommandMenu("Spaces") {
             Button("New Space") { store.addSpace() }
                 .keyboardShortcut("n", modifiers: [.command, .control])
@@ -154,122 +282,68 @@ struct BrowserCommands: Commands {
                 }
             }
         }
+    }
 
-        CommandGroup(after: .textEditing) {
-            Divider()
-            Button("Find on Page") { store.showFind() }
-                .keyboardShortcut("f")
-            Button("Find Next") { store.find() }
-                .keyboardShortcut("g")
-                .disabled(!store.isFindVisible)
-            Button("Find Previous") { store.find(backwards: true) }
-                .keyboardShortcut("g", modifiers: [.command, .shift])
-                .disabled(!store.isFindVisible)
-        }
-
+    @CommandsBuilder
+    private var tabMenu: some Commands {
         CommandMenu("Tab") {
-            Button("Address Bar") { store.showPalette(editCurrentTab: true) }
-                .keyboardShortcut("l")
-            Button("New Tab in Split View") { store.openSplitWithNewTab() }
-                .keyboardShortcut("=", modifiers: [.control, .shift])
-            Button("Close Split View") { store.closeSplit() }
-                .keyboardShortcut("-", modifiers: [.control, .shift])
-                .disabled(store.split == nil)
-            Button("Mute / Unmute") {
-                if let tab = activeTab { tab.setMuted(!tab.isMuted) }
-            }
-            .keyboardShortcut("m", modifiers: [.command, .shift])
-            Button("Reload") { activeTab?.reload() }
-                .keyboardShortcut("r")
-            Button("Back") { activeTab?.goBack() }
-                .keyboardShortcut("[")
-            Button("Forward") { activeTab?.goForward() }
-                .keyboardShortcut("]")
-            Divider()
             Button("Pin / Unpin") {
                 if let tab = store.selectedTab { store.togglePin(tab) }
             }
             .keyboardShortcut("d")
+            .disabled(store.selectedTab == nil)
             Button("Add to / Remove from Favorites") {
                 if let tab = store.selectedTab { store.toggleFavorite(tab) }
             }
             .keyboardShortcut("d", modifiers: [.command, .shift])
-            Button("Add / Remove Bookmark") { store.toggleBookmark(activeTab) }
-                .keyboardShortcut("d", modifiers: [.command, .option])
-                .disabled(activeTab?.displayURL == nil)
-            Button("Passwords…") { PasswordAutofill.openSettings() }
-                .keyboardShortcut("k", modifiers: [.command, .option])
-            Button("Extensions…") { SettingsOpener.shared.open(pane: "extensions") }
-            Button("Notes and Web Panels") { WebPanels.shared.toggle() }
-                .keyboardShortcut("p", modifiers: [.command, .option])
-            Button("Add This Page as Web Panel") { WebPanels.shared.addCurrentPage() }
-                .disabled(store.selectedTab?.displayURL == nil)
-            Button("Mira AI") { AIAssistant.shared.toggle() }
-                .keyboardShortcut("e")
-            Button("Mira AI Agent") { AIAssistant.shared.show(.agent) }
-                .keyboardShortcut("e", modifiers: [.command, .shift])
+            .disabled(store.selectedTab == nil)
+            Button("Mute / Unmute") {
+                if let tab = activeTab { tab.setMuted(!tab.isMuted) }
+            }
+            .keyboardShortcut("m", modifiers: [.command, .shift])
+            .disabled(activeTab == nil)
+            Button("Close Split View") { store.closeSplit() }
+                .keyboardShortcut("-", modifiers: [.control, .shift])
+                .disabled(store.split == nil)
+            Divider()
             Button("Tidy Tabs with AI") { TabOrganizer.shared.organize(in: store) }
                 .keyboardShortcut("e", modifiers: [.command, .option])
                 .disabled(store.todayTabs.count < 2)
-            Button("Translate Page / Show Original") { store.toggleTranslation(activeTab) }
-                .keyboardShortcut("t", modifiers: [.command, .option])
-                .disabled(activeTab?.displayURL == nil)
-            Button("Reader Mode") { store.toggleReader(store.selectedTab) }
-                .keyboardShortcut("r", modifiers: [.command, .shift])
-                .disabled(store.selectedTab?.displayURL == nil)
-            Button("Read Page Aloud") { ReadAloud.shared.toggle(store.selectedTab) }
-                .keyboardShortcut("r", modifiers: [.command, .option])
-                .disabled(store.selectedTab?.displayURL == nil)
-            Button("Boost…") { store.toggleBoost(store.selectedTab) }
-                .keyboardShortcut("b", modifiers: [.command, .shift])
-                .disabled(store.selectedTab?.displayURL == nil)
-            Button("Dark Mode on This Site") { store.toggleSiteDarkMode(store.selectedTab) }
-                .keyboardShortcut("n", modifiers: [.command, .option])
-                .disabled(store.selectedTab?.displayURL == nil)
-            Button("Hide Element on Page…") { store.startZapping(store.selectedTab) }
-                .keyboardShortcut("x", modifiers: [.command, .option])
-                .disabled(store.selectedTab?.displayURL == nil)
-            Button("Share and QR Code…") { store.share(store.selectedTab) }
-                .keyboardShortcut("u", modifiers: [.command, .shift])
-                .disabled(store.selectedTab?.displayURL == nil)
-            Button("Take Screenshot") { store.captureScreenshot(of: activeTab) }
-                .keyboardShortcut("2", modifiers: [.command, .shift])
-                .disabled(activeTab?.displayURL == nil)
-            Button("Web Inspector") { store.openWebInspector(for: activeTab) }
-                .keyboardShortcut("i", modifiers: [.command, .option])
-                .disabled(activeTab == nil)
-            Button("History") { store.showLibrary(.history) }
-                .keyboardShortcut("y")
-            Button("Show Bookmarks") { store.showBookmarks() }
-                .keyboardShortcut("b", modifiers: [.command, .option])
-            Button("Import from Arc…") { Task { await store.importFromArc() } }
             Button("Put Other Tabs to Sleep") { store.sleepOtherTabs() }
             Button("Close Duplicate Tabs") { store.closeDuplicateTabs() }
             Button("Clear Today's Tabs") { store.clearTodayTabs() }
                 .keyboardShortcut("k", modifiers: [.command, .shift])
-            Button("Copy Link") { store.copyLink(of: activeTab) }
-                .keyboardShortcut("c", modifiers: [.command, .shift])
-            Button("Copy as Markdown Link") { store.copyMarkdownLink(of: activeTab) }
-                .keyboardShortcut("c", modifiers: [.command, .shift, .option])
-                .disabled(activeTab?.displayURL == nil)
-            Button("Add to Reading List") { store.addToReadingList(activeTab) }
-                .keyboardShortcut("l", modifiers: [.command, .option])
-                .disabled(activeTab?.displayURL == nil)
-            Button("Reading List") { store.showLibrary(.readingList) }
-            Button("Go to Pinned URL") {
-                if let tab = store.selectedTab, tab.isAwayFromPinnedURL { tab.returnToPinnedURL() }
-            }
-                .disabled(!(store.selectedTab?.isAwayFromPinnedURL ?? false))
             Divider()
             Button("Next Tab") { store.selectAdjacentTab(1) }
                 .keyboardShortcut(.downArrow, modifiers: [.command, .option])
             Button("Previous Tab") { store.selectAdjacentTab(-1) }
                 .keyboardShortcut(.upArrow, modifiers: [.command, .option])
-            Divider()
-            ForEach(1..<10, id: \.self) { number in
-                Button("Tab \(number)") { store.selectTab(number: number) }
-                    .keyboardShortcut(KeyEquivalent(Character(String(number))))
+            Menu("Go to Tab") {
+                ForEach(1..<10, id: \.self) { number in
+                    Button("Tab \(number)") { store.selectTab(number: number) }
+                        .keyboardShortcut(KeyEquivalent(Character(String(number))))
+                }
             }
+        }
+    }
+
+    @CommandsBuilder
+    private var toolsMenu: some Commands {
+        CommandMenu("Tools") {
+            Button("Mira AI") { AIAssistant.shared.toggle() }
+                .keyboardShortcut("e")
+            Button("Mira AI Agent") { AIAssistant.shared.show(.agent) }
+                .keyboardShortcut("e", modifiers: [.command, .shift])
+            Divider()
+            Button("Passwords…") { PasswordAutofill.openSettings() }
+                .keyboardShortcut("k", modifiers: [.command, .option])
+            Button("Extensions…") { SettingsOpener.shared.open(pane: "extensions") }
+            Button("Add This Page as Web Panel") { WebPanels.shared.addCurrentPage() }
+                .disabled(!hasMainPage)
+            Divider()
+            Button("Web Inspector") { store.openWebInspector(for: activeTab) }
+                .keyboardShortcut("i", modifiers: [.command, .option])
+                .disabled(activeTab == nil)
         }
     }
 }

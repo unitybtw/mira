@@ -36,6 +36,7 @@ struct ShortcutsSheet: View {
         ]),
         Group(title: "Page", icon: "doc.richtext", items: [
             Shortcut(title: "Reload", keys: "⌘R"),
+            Shortcut(title: "Reload without cache", keys: "⌃⌘R"),
             Shortcut(title: "Back / forward", keys: "⌘[ ⌘]"),
             Shortcut(title: "Find on page", keys: "⌘F"),
             Shortcut(title: "Zoom in / out", keys: "⌘+ ⌘−"),
@@ -67,6 +68,7 @@ struct ShortcutsSheet: View {
         Group(title: "Library and Spaces", icon: "books.vertical", items: [
             Shortcut(title: "Library", keys: "⇧⌘L"),
             Shortcut(title: "History", keys: "⌘Y"),
+            Shortcut(title: "Downloads", keys: "⇧⌘J"),
             Shortcut(title: "Passwords", keys: "⌥⌘K"),
             Shortcut(title: "Bookmarks", keys: "⌥⌘B"),
             Shortcut(title: "New space", keys: "⌃⌘N"),

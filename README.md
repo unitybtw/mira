@@ -137,7 +137,8 @@ Press `⌘/` inside Mira to open the searchable shortcuts sheet.
 | `⇧⌘R` / `⌥⌘R` / `⌥⌘T` | Reader mode / Read aloud / Translate page |
 | `⇧⌘B` / `⌥⌘N` / `⌥⌘X` | Boost / Per-site dark mode / Zap element |
 | `⌥⌘D` / `⌥⌘L` / `⌥⌘B` | Add bookmark / Reading list / Show bookmarks |
-| `⇧⌘L` / `⌘Y` / `⌥⌘K` | Library / History / Passwords |
+| `⇧⌘L` / `⌘Y` / `⇧⌘J` / `⌥⌘K` | Library / History / Downloads / Passwords |
+| `⌘R` / `⌃⌘R` | Reload / Reload without cache |
 | `⌥⌘P` | Notes & Web Panels |
 | `⇧⌘K` | Clear Today tabs |
 | `⇧⌘M` | Mute / unmute tab |
