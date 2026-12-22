@@ -261,11 +261,18 @@ final class MediaCenter: NSObject, WKScriptMessageHandler {
           if (!inlineVideo.isConnected) {
             const next = activeVideo();
             if (next) {
+              document.querySelectorAll('[data-mira-pip-video]').forEach(el => el.removeAttribute('data-mira-pip-video'));
+              document.querySelectorAll('[data-mira-pip-anc]').forEach(el => el.removeAttribute('data-mira-pip-anc'));
               inlineVideo = next;
               markVideoTree(next);
             }
-          } else if (inlineVideo.getAttribute('data-mira-pip-video') !== '1') {
-            markVideoTree(inlineVideo);
+          } else {
+            let needsMark = inlineVideo.getAttribute('data-mira-pip-video') !== '1';
+            if (!needsMark && inlineVideo.parentElement && inlineVideo.parentElement.getAttribute('data-mira-pip-anc') !== '1') needsMark = true;
+            if (needsMark) {
+              document.querySelectorAll('[data-mira-pip-anc]').forEach(el => el.removeAttribute('data-mira-pip-anc'));
+              markVideoTree(inlineVideo);
+            }
           }
         });
         pipObserver.observe(document.documentElement, { childList: true, subtree: true });
@@ -317,7 +324,9 @@ final class MediaCenter: NSObject, WKScriptMessageHandler {
       ['play', 'playing', 'pause', 'ended', 'volumechange', 'emptied', 'seeked', 'durationchange', 'loadedmetadata', 'timeupdate'].forEach(type => {
         document.addEventListener(type, event => {
           const el = event.target;
-          if (muted && type === 'play' && el && 'muted' in el && !el.muted) { el.muted = true; el.__miraMuted = true; }
+          if (muted && (type === 'play' || type === 'volumechange') && el && 'muted' in el && !el.muted) {
+            el.muted = true; el.__miraMuted = true;
+          }
           if (type === 'timeupdate') {
             if (!inlineVideo || el !== inlineVideo) return;
             const now = Date.now();
@@ -333,26 +342,39 @@ final class MediaCenter: NSObject, WKScriptMessageHandler {
         try { window.webkit.messageHandlers.miraMedia.postMessage({ id, playing: false, audible: false, has: false, pip: false, time: 0, duration: 0 }); } catch (e) {}
       });
 
+      const activeMedia = () => {
+        if (inlineVideo && inlineVideo.isConnected) return inlineVideo;
+        const np = nativePipEl();
+        if (np) return np;
+        const running = media().filter(e => !e.paused && !e.ended);
+        if (running.length) {
+          const runningVideo = running.find(e => e.tagName === 'VIDEO' && e.videoWidth > 0);
+          return runningVideo || running[0];
+        }
+        return activeVideo() || media().find(e => e.currentTime > 0 && !e.ended) || media()[0] || null;
+      };
+
       window.__miraMedia = {
         play() {
-          const target = activeVideo() || media().find(e => e.paused && e.currentTime > 0 && !e.ended) || media().find(e => e.paused);
+          const target = activeMedia() || media().find(e => e.paused);
           if (target) target.play().catch(() => {});
           schedule();
         },
         pause() {
-          const target = activeVideo();
-          if (target) target.pause(); else media().forEach(e => e.pause());
+          const running = media().filter(e => !e.paused && !e.ended);
+          if (running.length) running.forEach(e => e.pause());
+          else { const target = activeVideo(); if (target) target.pause(); }
           schedule();
         },
         seek(delta) {
-          const target = activeVideo() || media().find(e => !e.paused && !e.ended) || media()[0];
+          const target = activeMedia();
           if (!target || !Number.isFinite(delta)) return;
           const dur = Number.isFinite(target.duration) && target.duration > 0 ? target.duration : (target.currentTime || 0) + Math.max(0, delta);
           target.currentTime = Math.max(0, Math.min(dur, (target.currentTime || 0) + delta));
           send();
         },
         seekTo(seconds) {
-          const target = activeVideo() || media().find(e => !e.paused && !e.ended) || media()[0];
+          const target = activeMedia();
           if (!target || !Number.isFinite(seconds)) return;
           const dur = Number.isFinite(target.duration) && target.duration > 0 ? target.duration : seconds;
           target.currentTime = Math.max(0, Math.min(dur, seconds));

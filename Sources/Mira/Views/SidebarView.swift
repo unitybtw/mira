@@ -171,6 +171,7 @@ private struct AddressPill: View {
     @EnvironmentObject private var store: BrowserStore
     @ObservedObject private var bookmarks = BookmarkStore.shared
     @ObservedObject private var translator = PageTranslator.shared
+    @AppStorage("mira.translate.offer") private var offersTranslation = true
     @ViewState private var isHovered = false
     @ViewState private var didCopy = false
     @ViewState private var showsSiteInfo = false
@@ -238,8 +239,8 @@ private struct AddressPill: View {
                 .transition(.opacity.combined(with: .scale(scale: 0.8)))
             }
 
-            // Çeviri: sayfa başka dildeyse ya da çevrilmişse görünür (Safari'deki gibi).
-            if let tab = store.selectedTab, translator.canTranslate(tab) || translator.phase(of: tab) != .idle {
+            // Çeviri: sayfa başka dildeyse (ve ayar açıksa) ya da çevrilmişse görünür (Safari'deki gibi).
+            if let tab = store.selectedTab, (offersTranslation && translator.canTranslate(tab)) || translator.phase(of: tab) != .idle {
                 TranslateButton(tab: tab)
                     .transition(.opacity.combined(with: .scale(scale: 0.8)))
             }

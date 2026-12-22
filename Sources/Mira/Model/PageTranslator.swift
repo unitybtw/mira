@@ -83,10 +83,18 @@ final class PageTranslator: ObservableObject {
         }
     }
 
-    /// Sayfa çeviriye uygun mu: dili algılandı ve hedef dilden farklı.
+    /// Sayfa çeviriye uygun mu: öneri açık, dili algılandı ve hedef dilden farklı.
     func canTranslate(_ tab: BrowserTab) -> Bool {
-        guard let language = detected[tab.id] else { return false }
+        guard offersTranslation, let language = detected[tab.id] else { return false }
         return !Self.same(language, targetLanguage)
+    }
+
+    private var generations: [UUID: Int] = [:]
+
+    private func bumpGeneration(for id: UUID) -> Int {
+        let next = (generations[id] ?? 0) + 1
+        generations[id] = next
+        return next
     }
 
     private static func same(_ a: Locale.Language, _ b: Locale.Language) -> Bool {
@@ -95,25 +103,30 @@ final class PageTranslator: ObservableObject {
 
     /// Sayfa yüklenince dili algılar; "her zaman çevir" listesindeyse kendiliğinden çevirir.
     func pageDidLoad(_ tab: BrowserTab) {
+        let gen = bumpGeneration(for: tab.id)
+        pending.removeAll { $0.tab === tab }
         phases[tab.id] = nil
         detected[tab.id] = nil
-        guard tab.displayURL?.scheme?.hasPrefix("http") == true else { return }
+        guard let url = tab.webView.url, url.scheme?.hasPrefix("http") == true else { return }
         let webView = tab.webView
-        Task {
+        Task { @MainActor [weak self, weak tab] in
+            guard let self, let tab else { return }
             let sample = try? await webView.callAsyncJavaScript(Self.sampleScript, contentWorld: Self.world) as? String
-            guard let sample, sample.count > 40 else { return }
+            guard self.generations[tab.id] == gen, tab.webView.url == url, let sample, sample.count > 40 else { return }
             let recognizer = NLLanguageRecognizer()
             recognizer.processString(sample)
             guard let code = recognizer.dominantLanguage?.rawValue, code != "und" else { return }
             let language = Locale.Language(identifier: code)
-            detected[tab.id] = language
-            if !Self.same(language, targetLanguage), alwaysTranslate.contains(language.languageCode?.identifier ?? code) {
-                translate(tab)
+            self.detected[tab.id] = language
+            if !Self.same(language, self.targetLanguage), self.alwaysTranslate.contains(language.languageCode?.identifier ?? code) {
+                self.translate(tab)
             }
         }
     }
 
     func forget(_ tab: BrowserTab) {
+        generations[tab.id] = nil
+        pending.removeAll { $0.tab === tab }
         phases[tab.id] = nil
         detected[tab.id] = nil
     }
@@ -125,28 +138,34 @@ final class PageTranslator: ObservableObject {
         case .translating, .translated: return
         case .idle, .failed: break
         }
+        let gen = bumpGeneration(for: tab.id)
         let controller = tab.webView.configuration.userContentController
         controller.removeScriptMessageHandler(forName: "miraTranslate", contentWorld: Self.world)
         controller.add(handler, contentWorld: Self.world, name: "miraTranslate")
         withAnimation(BrowserStore.snappy) { phases[tab.id] = .translating(done: 0, total: 0) }
-        Task {
+        Task { @MainActor [weak self, weak tab] in
+            guard let self, let tab else { return }
             do {
                 _ = try await tab.webView.callAsyncJavaScript(Self.engineScript, contentWorld: Self.world)
                 let json = try await tab.webView.callAsyncJavaScript("return window.__miraTranslate.collect(document.body)", contentWorld: Self.world) as? String ?? "[]"
+                guard self.generations[tab.id] == gen, self.phase(of: tab) != .idle else { return }
                 let nodes = try JSONDecoder().decode([Node].self, from: Data(json.utf8))
                 guard !nodes.isEmpty else {
-                    phases[tab.id] = .failed("No text to translate")
+                    self.phases[tab.id] = .failed("No text to translate")
                     return
                 }
-                enqueue(tab, nodes)
+                self.enqueue(tab, nodes)
             } catch {
-                phases[tab.id] = .failed("Couldn't read the page")
+                if self.generations[tab.id] == gen, self.phase(of: tab) != .idle {
+                    self.phases[tab.id] = .failed("Couldn't read the page")
+                }
             }
         }
     }
 
     /// Çeviriyi kaldırıp sayfanın özgün metnine döner.
     func showOriginal(_ tab: BrowserTab) {
+        _ = bumpGeneration(for: tab.id)
         pending.removeAll { $0.tab === tab }
         tab.webView.evaluateJavaScript("window.__miraTranslate && window.__miraTranslate.restore()", in: nil, in: Self.world, completionHandler: nil)
         withAnimation(BrowserStore.snappy) { phases[tab.id] = .idle }
@@ -190,14 +209,16 @@ final class PageTranslator: ObservableObject {
     }
 
     private func translate(_ nodes: [Node], in tab: BrowserTab, with session: TranslationSession) async {
+        let gen = generations[tab.id] ?? 0
         let isFirstPass = phase(of: tab) != .translated
         var done = 0
         // Ekranda görünen üst kısım önce çevrilir; büyük sayfalarda bölümler halinde ilerler.
         for chunk in stride(from: 0, to: nodes.count, by: 60).map({ Array(nodes[$0..<min($0 + 60, nodes.count)]) }) {
-            guard !Task.isCancelled, phases[tab.id] != .idle else { return }
+            guard !Task.isCancelled, generations[tab.id] == gen, phase(of: tab) != .idle else { return }
             let requests = chunk.map { TranslationSession.Request(sourceText: $0.text, clientIdentifier: String($0.id)) }
             do {
                 let responses = try await session.translations(from: requests)
+                guard !Task.isCancelled, generations[tab.id] == gen, phase(of: tab) != .idle else { return }
                 var map: [String: String] = [:]
                 for response in responses { if let id = response.clientIdentifier { map[id] = response.targetText } }
                 let data = try JSONSerialization.data(withJSONObject: map)
@@ -206,16 +227,18 @@ final class PageTranslator: ObservableObject {
                     arguments: ["map": String(decoding: data, as: UTF8.self)], contentWorld: Self.world
                 )
                 done += chunk.count
-                if isFirstPass { phases[tab.id] = .translating(done: done, total: nodes.count) }
+                if isFirstPass, generations[tab.id] == gen, phase(of: tab) != .idle {
+                    phases[tab.id] = .translating(done: done, total: nodes.count)
+                }
             } catch {
-                if isFirstPass {
+                if isFirstPass, generations[tab.id] == gen, phase(of: tab) != .idle {
                     withAnimation(BrowserStore.snappy) { phases[tab.id] = .failed(Self.message(for: error)) }
                     tab.webView.evaluateJavaScript("window.__miraTranslate && window.__miraTranslate.restore()", in: nil, in: Self.world, completionHandler: nil)
                 }
                 return
             }
         }
-        if isFirstPass {
+        if isFirstPass, generations[tab.id] == gen, phase(of: tab) != .idle {
             withAnimation(BrowserStore.snappy) { phases[tab.id] = .translated }
             tab.webView.evaluateJavaScript("window.__miraTranslate && window.__miraTranslate.observe()", in: nil, in: Self.world, completionHandler: nil)
         }

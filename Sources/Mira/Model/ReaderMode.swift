@@ -25,8 +25,10 @@ enum ReaderMode {
         return [...document.querySelectorAll('article p, main p, p')]
           .filter(p => (p.innerText || '').trim().length > 110).length;
         """
-        Task {
+        Task { @MainActor [weak tab] in
+            guard let tab else { return }
             let count = (try? await tab.webView.callAsyncJavaScript(js, contentWorld: world)) as? Int ?? 0
+            guard tab.webView.url == url else { return }
             tab.isReaderAvailable = count >= 4
         }
     }
@@ -174,8 +176,15 @@ enum ReaderMode {
     const clone = best.cloneNode(true);
     clone.querySelectorAll('script, style, noscript, link, meta, base, object, embed, applet, template, form, button, input, select, textarea, nav, aside, footer, svg, canvas, [aria-hidden="true"], [hidden], [role="navigation"], [role="complementary"], dialog').forEach(n => n.remove());
     clone.querySelectorAll('iframe').forEach(f => {
-      const src = f.getAttribute('src') || '';
-      if (!/youtube\.com\/embed|youtube-nocookie|player\.vimeo/.test(src)) f.remove();
+      try {
+        const u = new URL(f.getAttribute('src') || '', location.href);
+        const h = u.hostname.toLowerCase();
+        const ok = u.protocol === 'https:' && (
+          ((h === 'www.youtube.com' || h === 'youtube.com' || h === 'www.youtube-nocookie.com' || h === 'youtube-nocookie.com') && u.pathname.startsWith('/embed/'))
+          || h === 'player.vimeo.com'
+        );
+        if (!ok) f.remove();
+      } catch (e) { f.remove(); }
     });
     // Kaynakça, bilgi kutusu, gezinme kutusu gibi bölümler boyutuna bakılmadan atılır.
     const STRONG = /(reference|reflist|references|navbox|infobox|hatnote|editsection|catlinks|\btoc\b|printfooter|sidebar|related|share|social|newsletter|comments?\b|advert|sponsor|promo)/i;
@@ -214,8 +223,15 @@ enum ReaderMode {
       }
       if (n.tagName === 'PICTURE') n.querySelectorAll('source').forEach(s => s.remove());
       if (n.tagName === 'A') {
-        const href = n.getAttribute('href') || '';
-        if (href.startsWith('javascript:')) n.removeAttribute('href'); else n.setAttribute('href', absolute(href));
+        const href = (n.getAttribute('href') || '').trim();
+        try {
+          const parsed = new URL(href, location.href);
+          if (parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.protocol === 'mailto:') {
+            n.setAttribute('href', parsed.href);
+          } else {
+            n.removeAttribute('href');
+          }
+        } catch (e) { n.removeAttribute('href'); }
       }
       if (n.tagName === 'IFRAME') n.setAttribute('src', absolute(n.getAttribute('src')));
       for (const attr of [...n.attributes]) if (!KEEP.has(attr.name) && !(n.tagName === 'IMG' && attr.name === 'loading')) n.removeAttribute(attr.name);

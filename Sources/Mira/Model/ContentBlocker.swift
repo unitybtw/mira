@@ -85,17 +85,29 @@ final class ContentBlocker {
 
     // MARK: - YouTube ve çerez betiği
 
+    private static let marker = "/* mira-blocker */"
+
     private func installScript(on controller: WKUserContentController) {
         guard !configured.contains(controller) else { return }
         configured.add(controller)
+        addScript(to: controller)
+    }
+
+    private func addScript(to controller: WKUserContentController) {
         controller.addUserScript(WKUserScript(
-            source: "window.__miraBlockerConfig = \(configJSON);\n" + BlockerRules.script,
+            source: Self.marker + "\nwindow.__miraBlockerConfig = \(configJSON);\n" + BlockerRules.script,
             injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.world
         ))
     }
 
-    /// Ayar değişince açık sayfalardaki betik de yeniden yüklemeden güncellenir.
+    /// Ayar değişince hem açık sayfalar hem de sonraki yüklemeler için WKUserScript güncellenir.
     func updateScripts(in webViews: [WKWebView]) {
+        for controller in configured.allObjects {
+            let others = controller.userScripts.filter { !$0.source.hasPrefix(Self.marker) }
+            controller.removeAllUserScripts()
+            others.forEach(controller.addUserScript)
+            addScript(to: controller)
+        }
         let js = "window.__miraAdSkip && window.__miraAdSkip.configure(\(configJSON))"
         for webView in webViews {
             webView.evaluateJavaScript(js, in: nil, in: Self.world, completionHandler: nil)

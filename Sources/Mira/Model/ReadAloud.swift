@@ -44,13 +44,14 @@ final class ReadAloud: NSObject, ObservableObject {
 
     func start(_ tab: BrowserTab) async {
         stop()
+        let startGen = generation
         withAnimation(BrowserStore.spring) {
             tabID = tab.id
             title = tab.title
             isPreparing = true
         }
         let text = await Self.text(of: tab)
-        guard tabID == tab.id else { return }
+        guard generation == startGen, tabID == tab.id else { return }
         let parts = Self.split(text)
         guard !parts.isEmpty else {
             stop()
@@ -69,6 +70,7 @@ final class ReadAloud: NSObject, ObservableObject {
 
     func stop() {
         generation += 1
+        activeUtterance = nil
         synthesizer.stopSpeaking(at: .immediate)
         guard tabID != nil else { return }
         withAnimation(BrowserStore.spring) {
@@ -120,15 +122,14 @@ final class ReadAloud: NSObject, ObservableObject {
         let base = Double(AVSpeechUtteranceDefaultSpeechRate)
         utterance.rate = Float(min(max(base + (rate - 1) * 0.16, Double(AVSpeechUtteranceMinimumSpeechRate)), Double(AVSpeechUtteranceMaximumSpeechRate)))
         utterance.postUtteranceDelay = 0.12
-        let current = generation
-        pending = current
+        activeUtterance = utterance
         synthesizer.speak(utterance)
     }
 
-    private var pending = 0
+    private weak var activeUtterance: AVSpeechUtterance?
 
-    fileprivate func didFinishUtterance() {
-        guard pending == generation, isActive, !isPaused else { return }
+    fileprivate func didFinishUtterance(_ utterance: AVSpeechUtterance) {
+        guard utterance === activeUtterance, isActive, !isPaused else { return }
         if index + 1 < paragraphs.count {
             withAnimation(.easeOut(duration: 0.2)) { index += 1 }
             speakCurrent()
@@ -217,7 +218,7 @@ final class ReadAloud: NSObject, ObservableObject {
 
 extension ReadAloud: AVSpeechSynthesizerDelegate {
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        Task { @MainActor in ReadAloud.shared.didFinishUtterance() }
+        Task { @MainActor in ReadAloud.shared.didFinishUtterance(utterance) }
     }
 }
 
@@ -293,7 +294,7 @@ struct ReadAloudPlayer: View {
     }
 
     static func rateLabel(_ rate: Double) -> String {
-        (rate == rate.rounded() ? String(Int(rate)) : String(format: "%.2g", rate)).replacingOccurrences(of: ".", with: ",") + "×"
+        (rate == rate.rounded() ? String(Int(rate)) : String(format: "%.2g", rate)) + "×"
     }
 
     private func control(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
