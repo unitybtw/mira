@@ -153,10 +153,12 @@ private struct NavigationButtons: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            IconButton(systemName: "arrow.left", help: "Back (⌘[)") { tab.goBack() }
-                .opacity(tab.canGoBack ? 1 : 0.35)
-                .disabled(!tab.canGoBack)
-            IconButton(systemName: "arrow.right", help: "Forward (⌘])") { tab.goForward() }
+            IconButton(systemName: "arrow.left", help: "Back (⌘[), hold for history") { tab.goBack() }
+                .overlay { HistoryStepsMenu(tab: tab, back: true, isEnabled: tab.canStepBack) }
+                .opacity(tab.canStepBack ? 1 : 0.35)
+                .disabled(!tab.canStepBack)
+            IconButton(systemName: "arrow.right", help: "Forward (⌘]), hold for history") { tab.goForward() }
+                .overlay { HistoryStepsMenu(tab: tab, back: false, isEnabled: tab.canGoForward) }
                 .opacity(tab.canGoForward ? 1 : 0.35)
                 .disabled(!tab.canGoForward)
             IconButton(systemName: tab.isLoading ? "xmark" : "arrow.clockwise", help: "Reload (⌘R)") {

@@ -141,8 +141,9 @@ struct MiniBrowserView: View {
                     // Trafik ışıklarına yer.
                     Color.clear.frame(width: 70, height: 1)
                     MiniButton(systemName: "chevron.left", help: "Back") { tab.goBack() }
-                        .disabled(!tab.canGoBack)
-                        .opacity(tab.canGoBack ? 1 : 0.35)
+                        .overlay { HistoryStepsMenu(tab: tab, back: true, isEnabled: tab.canStepBack) }
+                        .disabled(!tab.canStepBack)
+                        .opacity(tab.canStepBack ? 1 : 0.35)
                     if tab.isPrivate {
                         privateAddressBar
                     } else {

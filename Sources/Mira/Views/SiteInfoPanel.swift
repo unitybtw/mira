@@ -38,6 +38,15 @@ struct SiteSecurity {
 
     @MainActor
     init(tab: BrowserTab) {
+        // Açılamayan sayfa için kilit gösterilmez: ortada güvenli bir bağlantı yok.
+        if let failure = tab.failure {
+            isSecure = false
+            isWarning = failure.kind == .certificate
+            title = isWarning ? "Connection isn't secure" : "Page didn't open"
+            detail = isWarning ? "This site's certificate can't be trusted, so nothing was sent to it." : "There's no connection to this site right now."
+            icon = isWarning ? "lock.slash.fill" : "globe"
+            return
+        }
         let url = tab.displayURL
         switch url?.scheme {
         case "https":
@@ -317,7 +326,7 @@ struct SiteInfoPanel: View {
     }
 
     private var certificateSummary: String? {
-        guard let trust = tab.webView.serverTrust,
+        guard tab.failure == nil, let trust = tab.webView.serverTrust,
               let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
               let leaf = chain.first else { return nil }
         return SecCertificateCopySubjectSummary(leaf) as String?

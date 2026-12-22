@@ -18,10 +18,20 @@ struct WebViewContainer: View {
             } else {
                 WebViewRepresentable(
                     webView: tab.webView,
-                    shouldFocus: shouldFocus,
+                    // Hata ekranının altındaki sayfa tuşları almaz.
+                    shouldFocus: shouldFocus && tab.failure == nil,
                     isOwnedByPiP: pip.isShowing(tab),
-                    isReturningFromPiP: pip.isReturning(tab)
+                    isReturningFromPiP: pip.isReturning(tab),
+                    isCovered: tab.failure != nil
                 )
+                    .overlay {
+                        if let failure = tab.failure {
+                            PageFailureView(tab: tab, failure: failure)
+                                .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+                                .transition(.opacity)
+                        }
+                    }
+                    .animation(.easeOut(duration: 0.2), value: tab.failure == nil)
                     .overlay(alignment: .top) {
                         LoadingBar(progress: tab.progress, isLoading: tab.isLoading, theme: theme)
                             .padding(.horizontal, Theme.cardRadius * 0.6)
@@ -132,6 +142,7 @@ private struct WebViewRepresentable: NSViewRepresentable {
     let shouldFocus: Bool
     let isOwnedByPiP: Bool
     let isReturningFromPiP: Bool
+    let isCovered: Bool
 
     final class Coordinator {
         weak var lastWebView: WKWebView?
@@ -168,6 +179,9 @@ private struct WebViewRepresentable: NSViewRepresentable {
         context.coordinator.lastWebView = webView
         context.coordinator.lastShouldFocus = shouldFocus
 
+        if !shouldFocus, let responder = webView.window?.firstResponder as? NSView, isCovered, responder.isDescendant(of: webView) {
+            webView.window?.makeFirstResponder(nil)
+        }
         guard shouldFocus, (didAttach || becameFocusable) else { return }
         Task { @MainActor in
             guard let window = webView.window else { return }

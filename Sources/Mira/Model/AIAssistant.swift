@@ -312,7 +312,7 @@ final class AIAssistant: ObservableObject {
                 }
 
                 let thinking = addStep(AgentStep(icon: "sparkle", title: "Thinking…", state: .running), to: itemID)
-                let snapshot = agentTab.displayURL == nil ? nil
+                let snapshot = agentTab.displayURL == nil || agentTab.failure != nil ? nil
                     : await PageAgentScript.snapshot(of: agentTab.webView, maxElements: isSmall ? 35 : 90, maxText: isSmall ? 2_600 : 7_000)
                 let signature = snapshot.map { "\($0.url)|\($0.count)|\($0.scrollY)|\($0.text.prefix(500))" } ?? "empty"
 
@@ -449,6 +449,7 @@ final class AIAssistant: ObservableObject {
             tab.load(url)
             await waitForPage(tab)
             try Task.checkCancellation()
+            if let failure = tab.failure { return (failure.title, "error: the page did not open: \(failure.title)") }
             await PageAgentScript.showCursor(in: webView, label: "Reading…")
             return ("Opened \(host.replacingOccurrences(of: "www.", with: ""))", "opened \(tab.displayURL?.absoluteString ?? url.absoluteString)")
         case "search":
@@ -459,11 +460,12 @@ final class AIAssistant: ObservableObject {
             tab.load(url)
             await waitForPage(tab)
             try Task.checkCancellation()
+            if let failure = tab.failure { return (failure.title, "error: the page did not open: \(failure.title)") }
             await PageAgentScript.showCursor(in: webView, label: "Reading…")
             if text.isEmpty { return ("Opened \(siteName)", "\(siteName) home page is open") }
             return ("Searched \(siteName) for “\(text)”", "search results for \"\(text)\" are open on \(tab.displayURL?.host() ?? siteName)")
         case "back":
-            guard webView.canGoBack else { return ("Couldn't go back", "error: there is no previous page") }
+            guard tab.canStepBack else { return ("Couldn't go back", "error: there is no previous page") }
             tab.goBack()
             await waitForPage(tab)
             try Task.checkCancellation()

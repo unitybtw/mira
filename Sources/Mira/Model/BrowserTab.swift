@@ -13,6 +13,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published private(set) var title = "New Tab"
     @Published private(set) var url: URL?
     @Published private(set) var isLoading = false
+    /// Sayfa açılamadıysa nedeni; web görünümünün yerine hata ekranı gösterilir.
+    @Published private(set) var failure: PageFailure?
     /// Okuma modu açıksa ayıklanan makale.
     @Published var reader: ReaderContent?
     /// Gönderilen formdan yakalanan, kaydedilmeyi bekleyen şifre.
@@ -71,7 +73,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var cancellables: Set<AnyCancellable> = []
 
     /// Sayfa henüz yüklenmemiş olsa bile gösterilecek adres.
-    var displayURL: URL? { pendingURL ?? url }
+    /// Açılamayan sayfanın adresi de korunur: adres çubuğunda görünür ve oturumla birlikte saklanır.
+    var displayURL: URL? { failure?.url ?? pendingURL ?? url }
 
     /// Sayfa şu an bellekte mi?
     var isLoaded: Bool { pendingURL == nil && url != nil }
@@ -160,13 +163,36 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     func load(_ url: URL) {
         pendingURL = nil
         isSleeping = false
+        // Aynı adres yeniden deneniyorsa hata ekranı sonuç belli olana kadar yerinde kalır.
+        if let failure, failure.url != url { self.failure = nil }
         webView.load(URLRequest(url: url))
+    }
+
+    private func fail(_ failure: PageFailure) {
+        self.failure = failure
+        reader = nil
+        cancelPermissionRequest()
+        updateTitle(webView.title, webView.url)
+        store?.scheduleSave()
+    }
+
+    /// Hata ekranı kapanır, altındaki son açılan sayfa görünür.
+    func dismissFailure() {
+        guard failure != nil else { return }
+        failure = nil
+        updateTitle(webView.title, webView.url)
     }
 
     /// Önceden yüklenen sekme listeye alındı: yükleme bittiyse geçmişe ve eklentilere şimdi bildirilir.
     func finishPrerender() {
         guard isPrerender else { return }
         isPrerender = false
+        if needsSignIn {
+            // Arka planda parola sorulamadı; sayfa artık önde, yeniden istenir.
+            needsSignIn = false
+            reload()
+            return
+        }
         guard !webView.isLoading, let url = webView.url else { return }
         if !isPrivate { HistoryStore.shared.record(url: url, title: webView.title ?? "") }
         ExtensionManager.shared.didChange(self, [.loading, .title, .URL])
@@ -181,6 +207,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     /// Arc'ta sabit sekmeyi kapatmak gibi: sekme listede kalır, sayfa bellekten atılır.
     private var lastProcessCrashAt: Date?
+    /// Önceden yüklenirken sunucu parola istedi.
+    private var needsSignIn = false
 
     /// Kapatılan sekme: ses, görüntü, izin isteği, kamera/mikrofon ve PiP hemen durur; kapanma animasyonu
     /// bitince sayfa boşaltılır. Sekmeye bir yerde hâlâ başvuru kalsa bile kaynak sızdırmaz.
@@ -273,6 +301,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         releasePictureInPictureHolder()
         reader = nil
         pendingPassword = nil
+        failure = nil
         let old = webView
         old.stopLoading()
         old.pauseAllMediaPlayback { }
@@ -491,10 +520,65 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         if let pinnedURL { load(pinnedURL) }
     }
 
-    func goBack() { webView.goBack() }
+    /// Hata ekranının altında önceki sayfa hâlâ duruyor; "geri" yalnızca ekranı kapatır.
+    private var hidesPageUnderFailure: Bool { failure != nil && failure?.kind != .crashed && url != nil }
+    var canStepBack: Bool { canGoBack || hidesPageUnderFailure }
+
+    func goBack() {
+        if hidesPageUnderFailure { dismissFailure() } else { webView.goBack() }
+    }
+
     func goForward() { webView.goForward() }
-    func reload() { webView.reload() }
-    func stopLoading() { webView.stopLoading() }
+
+    func reload() {
+        if let failure, failure.kind != .crashed { load(failure.url) } else { webView.reload() }
+    }
+
+    /// Önbelleği atlayarak yeniler: site eski dosyaları göstermekte ısrar ederse.
+    func reloadIgnoringCache() {
+        if let failure, failure.kind != .crashed { load(failure.url) } else { webView.reloadFromOrigin() }
+    }
+
+    func stopLoading() {
+        let target = webView.url
+        webView.stopLoading()
+        guard failure == nil, let target else { return }
+        // Yeni sekmede ilk sayfa durdurulursa geriye adressiz boş bir sekme kalmasın.
+        // WebKit durduğunu hemen değil, kısa süre sonra bildiriyor.
+        Task { @MainActor [weak self] in
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .milliseconds(50))
+                guard let self, self.failure == nil, self.pendingURL == nil else { return }
+                if !self.webView.isLoading {
+                    if self.webView.url == nil { self.fail(PageFailure(url: target, kind: .stopped)) }
+                    return
+                }
+            }
+        }
+    }
+
+    struct HistoryStep {
+        let title: String
+        let url: URL
+        let go: () -> Void
+    }
+
+    /// Geri/ileri düğmesine basılı tutunca açılan liste; en yakın sayfa en üstte.
+    func historySteps(back: Bool) -> [HistoryStep] {
+        let list = webView.backForwardList
+        var steps: [HistoryStep] = (back ? list.backList.reversed() : list.forwardList).prefix(15).map { item in
+            HistoryStep(title: Self.title(of: item), url: item.url) { [weak self] in _ = self?.webView.go(to: item) }
+        }
+        if back, hidesPageUnderFailure, let current = list.currentItem {
+            steps.insert(HistoryStep(title: Self.title(of: current), url: current.url) { [weak self] in self?.dismissFailure() }, at: 0)
+        }
+        return steps
+    }
+
+    private static func title(of item: WKBackForwardListItem) -> String {
+        if let title = item.title, !title.isEmpty { return title }
+        return item.url.host() ?? item.url.absoluteString
+    }
 
     // MARK: - Sayfada bul
 
@@ -624,7 +708,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     private func updateTitle(_ pageTitle: String?, _ pageURL: URL?) {
         let next: String
-        if let pageTitle, !pageTitle.isEmpty {
+        if let failure {
+            next = failure.host
+        } else if let pageTitle, !pageTitle.isEmpty {
             next = pageTitle
         } else if let host = pageURL?.host() {
             next = host
@@ -746,13 +832,102 @@ extension BrowserTab: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
         download.delegate = DownloadManager.shared
+        closeIfOnlyDownloading()
     }
 
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
         download.delegate = DownloadManager.shared
+        closeIfOnlyDownloading()
+    }
+
+    /// Yeni sekmede açılıp doğrudan indirmeye dönüşen bağlantı geride boş bir sekme bırakmaz.
+    private func closeIfOnlyDownloading() {
+        // Oturum bu sırada kaydedildiyse sekmenin adresi indirme bağlantısı görünür; açılışta yeniden indirilmesin.
+        store?.scheduleSave()
+        guard webView.backForwardList.currentItem == nil, !isPinned, !isFavorite, !isMini, !isPrerender else { return }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(700))
+            guard let self, self.displayURL == nil, !self.webView.isLoading,
+                  self.webView.backForwardList.currentItem == nil,
+                  self.store?.tabs.contains(where: { $0 === self }) == true || self.store?.peekTab === self else { return }
+            self.store?.close(self)
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        guard let failure = PageFailure(error: error, attempted: webView.url) else { return }
+        fail(failure)
+    }
+
+    /// Parola isteyen sunucular (modem arayüzü, şirket içi sayfa, deneme sitesi): ad ve parola sorulur.
+    /// Parola yalnızca bu sunucuya gider ve Mira kapanana kadar bellekte kalır; hiçbir yere yazılmaz.
+    func webView(
+        _ webView: WKWebView,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping @MainActor @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        let space = challenge.protectionSpace
+        let methods = [NSURLAuthenticationMethodDefault, NSURLAuthenticationMethodHTTPBasic,
+                       NSURLAuthenticationMethodHTTPDigest, NSURLAuthenticationMethodNTLM]
+        // Sertifika denetimi ve vekil sunucular macOS'a bırakılır. Sayfadaki yabancı bir resim ya da çerçeve
+        // parola soramaz: yalnızca adres çubuğunda görünen sitenin kendisi sorabilir.
+        guard methods.contains(space.authenticationMethod), !space.isProxy(),
+              let host = webView.url?.host(), space.host.caseInsensitiveCompare(host) == .orderedSame else {
+            completionHandler(.performDefaultHandling, nil)
+            return
+        }
+        if isPrerender {
+            needsSignIn = true
+            completionHandler(.useCredential, nil)
+            return
+        }
+        Task { @MainActor in
+            let credential = await askCredential(for: space, isRetry: challenge.previousFailureCount > 0)
+            // Vazgeçilirse sunucunun kendi "yetkisiz" sayfası görünür.
+            completionHandler(.useCredential, credential)
+        }
+    }
+
+    private func askCredential(for space: URLProtectionSpace, isRetry: Bool) async -> URLCredential? {
+        if webView.window == nil, let store, store.tabs.contains(where: { $0 === self }) {
+            store.select(self)
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        guard let window = webView.window, window.attachedSheet == nil else { return nil }
+
+        let alert = NSAlert()
+        alert.messageText = "Sign in to \(space.host)"
+        var lines = [isRetry ? "That name or password didn't work. Try again." : "This site asks for a name and password."]
+        if !space.receivesCredentialSecurely {
+            lines.append("The connection isn't encrypted, so others on the network could read them.")
+        }
+        alert.informativeText = lines.joined(separator: " ")
+        alert.addButton(withTitle: "Sign In")
+        alert.addButton(withTitle: "Cancel")
+        alert.buttons.last?.keyEquivalent = "\u{1b}"
+
+        let name = NSTextField(frame: NSRect(x: 0, y: 32, width: 260, height: 24))
+        name.placeholderString = "Name"
+        name.contentType = .username
+        let secret = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        secret.placeholderString = "Password"
+        secret.contentType = .password
+        name.nextKeyView = secret
+        let fields = NSView(frame: NSRect(x: 0, y: 0, width: 260, height: 56))
+        fields.addSubview(name)
+        fields.addSubview(secret)
+        alert.accessoryView = fields
+        alert.window.initialFirstResponder = name
+
+        let response = await withCheckedContinuation { continuation in
+            alert.beginSheetModal(for: window) { continuation.resume(returning: $0) }
+        }
+        guard response == .alertFirstButtonReturn else { return nil }
+        return URLCredential(user: name.stringValue, password: secret.stringValue, persistence: .forSession)
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        if failure != nil { failure = nil }
         // Yeni sayfaya geçildi: önceki sayfanın medyası ve bekleyen izin isteği artık geçersiz.
         resetMedia()
         cancelPermissionRequest()
@@ -783,10 +958,11 @@ extension BrowserTab: WKNavigationDelegate {
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        if isPrerender { return }
+        // Hata ekranı açıkken yenilenecek sayfa yok; boş yenileme sekmenin adresini silerdi.
+        if isPrerender || failure != nil { return }
         let now = Date()
         if let last = lastProcessCrashAt, now.timeIntervalSince(last) < 10 {
-            store?.showToast("Page crashed — press ⌘R to reload", icon: "exclamationmark.triangle")
+            if let url = webView.url ?? displayURL { fail(PageFailure(url: url, kind: .crashed)) }
             return
         }
         lastProcessCrashAt = now

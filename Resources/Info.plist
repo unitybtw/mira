@@ -37,6 +37,17 @@
             </array>
         </dict>
     </array>
+    <!-- Tarayıcı her siteyi açabilmeli: macOS'un http yasağı yalnızca web içeriği için kaldırılır.
+         Mira'nın kendi istekleri (güncelleme, eklenti, simge) https kuralına bağlı kalır. -->
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsArbitraryLoadsInWebContent</key>
+        <true/>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+    </dict>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Lets you open pages on your own network, such as your router or printer.</string>
     <key>NSLocationUsageDescription</key>
     <string>Websites that ask for your location receive it only if you allow it.</string>
     <key>NSLocationWhenInUseUsageDescription</key>
