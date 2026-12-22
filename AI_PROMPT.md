@@ -62,6 +62,8 @@ tabs, the text I'm typing or the video I'm watching; keep tests short and close 
   - `BrowserTab.swift`: a single tab: `WKWebView`, navigation/UI delegates, permissions, media, favicon, sleeping,
     page dialogs, links to external apps, notification badge (`notificationBadge`, `cleanTitle`).
   - `Space.swift` (space + theme), `Preferences.swift` (settings), `URLInput.swift` (address/search parsing).
+  - `ArcImport`: reads Arc's `StorableSidebar.json` (spaces, folders, pinned tabs, favorites); merged by
+    `BrowserStore.importFromArc()`.
   - `HistoryStore`, `BookmarkStore`, `ReadingList`, `DownloadManager` (quarantine flag + safe file names),
     `FaviconCache` (shared icon cache).
   - `ContentBlocker` (ad/tracker blocking), `SitePermissions`, `SiteStyles` (Boosts, dark mode, element hiding).

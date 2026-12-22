@@ -14,6 +14,7 @@ struct OnboardingView: View {
     @ViewState private var spaceIcon = "sparkles"
     @ViewState private var themeID = SpaceTheme.all[0].id
     @ViewState private var imported: [String: Int] = [:]
+    @ViewState private var arcImport: BrowserStore.ArcImportSummary?
     @ViewState private var isDefault = Preferences.shared.isDefaultBrowser
     @ViewState private var triedPalette = false
     @ViewState private var closing = false
@@ -288,6 +289,25 @@ struct OnboardingView: View {
                     theme: theme
                 )
 
+                if ArcImport.isAvailable {
+                    VStack(alignment: .leading, spacing: 8) {
+                        SectionLabel("Moving from Arc", theme: theme)
+                        SetupActionRow(
+                            icon: arcImport == nil ? "square.stack.3d.up" : "checkmark.circle.fill",
+                            title: "Spaces and pinned tabs",
+                            subtitle: arcImport.map { $0.isEmpty ? "Everything is already here" : "Added \($0.text)" }
+                                ?? "Folders, favorites and colors come along",
+                            done: arcImport != nil,
+                            theme: theme
+                        ) {
+                            Task {
+                                guard let summary = await store.importFromArc() else { return }
+                                withAnimation(BrowserStore.spring) { arcImport = summary }
+                            }
+                        }
+                    }
+                }
+
                 VStack(alignment: .leading, spacing: 8) {
                     SectionLabel("Bookmarks", theme: theme)
                     ForEach(BookmarkStore.chromiumSources.prefix(3), id: \.name) { source in
@@ -417,7 +437,7 @@ struct OnboardingView: View {
 
     private var continueTitle: String {
         switch step {
-        case .importWorld where imported.isEmpty && !isDefault: "Skip for Now"
+        case .importWorld where imported.isEmpty && arcImport == nil && !isDefault: "Skip for Now"
         case .ready: "Start Browsing"
         default: "Continue"
         }

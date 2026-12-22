@@ -319,6 +319,9 @@ struct CommandPalette: View {
         items.append(Item(id: "folder", kind: .action { store.createFolder() }, title: "New Folder", icon: "folder.badge.plus"))
         items.append(Item(id: "welcome", kind: .action { withAnimation(.easeOut(duration: 0.4)) { Preferences.shared.hasOnboarded = false } },
                           title: "Show Welcome Screen", subtitle: "Set up your space, bookmarks and default browser again", icon: "hand.wave"))
+        items.append(Item(id: "import-arc", kind: .action { Task { await store.importFromArc() } },
+                          title: "Import from Arc…", subtitle: "Spaces, folders, pinned tabs and favorites",
+                          icon: "square.and.arrow.down.on.square"))
         items.append(Item(id: "extensions", kind: .action { ExtensionManager.shared.chooseAndInstall() },
                           title: "Load Extension…", icon: "puzzlepiece.extension"))
         items.append(Item(id: "ai", kind: .action { AIAssistant.shared.show(.chat) },

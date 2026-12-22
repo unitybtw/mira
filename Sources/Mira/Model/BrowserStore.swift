@@ -1315,6 +1315,136 @@ final class BrowserStore: ObservableObject {
         return count
     }
 
+    // MARK: - Arc'tan geçiş
+
+    struct ArcImportSummary: Equatable {
+        var spaces = 0
+        var folders = 0
+        var tabs = 0
+
+        var isEmpty: Bool { spaces == 0 && folders == 0 && tabs == 0 }
+        var text: String {
+            func count(_ value: Int, _ noun: String) -> String? { value == 0 ? nil : "\(value) \(noun)\(value == 1 ? "" : "s")" }
+            return [count(spaces, "space"), count(folders, "folder"), count(tabs, "tab")].compactMap { $0 }.joined(separator: ", ")
+        }
+    }
+
+    private var isImportingArc = false
+
+    /// Arc'ın alanlarını, klasörlerini, sabit sekmelerini ve favorilerini alır. Arc bu Mac'te yoksa
+    /// (ör. başka bir Mac'ten kopyalanan) dosya sorulur. Tekrar çalıştırılırsa yalnızca eksikler eklenir.
+    /// Vazgeçilirse ya da dosya okunamazsa nil döner.
+    @discardableResult
+    func importFromArc() async -> ArcImportSummary? {
+        guard !isImportingArc else { return nil }
+        isImportingArc = true
+        defer { isImportingArc = false }
+
+        var file = ArcImport.defaultFile
+        if !ArcImport.isAvailable {
+            let panel = NSOpenPanel()
+            panel.allowedContentTypes = [.json]
+            panel.message = "Arc isn't on this Mac. Choose a StorableSidebar.json copied from ~/Library/Application Support/Arc"
+            panel.prompt = "Import"
+            guard panel.runModal() == .OK, let url = panel.url else { return nil }
+            file = url
+        }
+        let source = file
+        let parsed = await Task.detached(priority: .userInitiated) {
+            (try? Data(contentsOf: source)).flatMap(ArcImport.init(data:))
+        }.value
+        guard let parsed else {
+            showToast("Couldn't read Arc's sidebar", icon: "exclamationmark.triangle")
+            return nil
+        }
+        let summary = await merge(parsed)
+        showToast(summary.isEmpty ? "Everything from Arc is already here" : "From Arc: \(summary.text)", icon: "square.and.arrow.down")
+        return summary
+    }
+
+    private func merge(_ arc: ArcImport) async -> ArcImportSummary {
+        var summary = ArcImportSummary()
+        var newSpaces: [Space] = []
+        var newFolders: [TabFolder] = []
+        var newTabs: [BrowserTab] = []
+
+        /// Sayfalar yüklenmeden, uyuyan sekme olarak eklenir. Çok sekmede arayüz donmasın diye arada sıra verilir.
+        func add(_ item: ArcImport.Tab, spaceID: UUID, folderID: UUID? = nil, favorite: Bool = false) async {
+            let tab = BrowserTab(url: item.url, title: item.title, spaceID: spaceID, isPinned: !favorite, isFavorite: favorite,
+                                 loadImmediately: false, store: self)
+            tab.folderID = folderID
+            newTabs.append(tab)
+            if newTabs.count % 10 == 0 { await Task.yield() }
+        }
+
+        var favoriteURLs = Set(favoriteTabs.compactMap { $0.pinnedURL ?? $0.displayURL })
+        for item in arc.favorites where favoriteURLs.insert(item.url).inserted {
+            await add(item, spaceID: currentSpaceID, favorite: true)
+        }
+
+        var claimed = Set<UUID>()
+        for source in arc.spaces where !source.tabs.isEmpty {
+            // Aynı adlı alan varsa (ikinci içe aktarma) onunla birleşir; Arc'ta aynı adlı iki alan ayrı kalır.
+            let space: Space
+            if let existing = spaces.first(where: { $0.name == source.name && !claimed.contains($0.id) }) {
+                space = existing
+            } else {
+                space = Space(name: source.name, icon: icon(for: source, taken: spaces + newSpaces),
+                              themeID: source.colorHex.map { "custom:" + $0 }
+                                  ?? SpaceTheme.all[(spaces.count + newSpaces.count) % SpaceTheme.all.count].id)
+                newSpaces.append(space)
+            }
+            claimed.insert(space.id)
+
+            var folderIDs: [String: UUID] = [:]
+            for name in source.folders {
+                if let existing = folders.first(where: { $0.spaceID == space.id && $0.name == name }) {
+                    folderIDs[name] = existing.id
+                } else {
+                    let folder = TabFolder(name: name, spaceID: space.id, isExpanded: false)
+                    folderIDs[name] = folder.id
+                    newFolders.append(folder)
+                }
+            }
+            let present = tabs.filter { $0.isPinned && !$0.isFavorite && $0.spaceID == space.id }
+            var known = Set(present.compactMap { $0.pinnedURL ?? $0.displayURL })
+            for item in source.tabs where known.insert(item.url).inserted {
+                await add(item, spaceID: space.id, folderID: item.folder.flatMap { folderIDs[$0] })
+            }
+        }
+
+        // Tekrar içe aktarırken kullanıcının sildiği boş klasörler geri gelmesin.
+        let filled = Set(newTabs.compactMap(\.folderID))
+        newFolders.removeAll { !filled.contains($0.id) }
+
+        // Sekmeler hazırlanırken alan silinmiş olabilir.
+        let valid = Set((spaces + newSpaces).map(\.id))
+        newTabs.removeAll { !$0.isFavorite && !valid.contains($0.spaceID) }
+        newFolders.removeAll { !valid.contains($0.spaceID) }
+
+        summary.spaces = newSpaces.count
+        summary.folders = newFolders.count
+        summary.tabs = newTabs.count
+        guard !summary.isEmpty else { return summary }
+        withAnimation(Self.spring) {
+            spaces += newSpaces
+            folders += newFolders
+            tabs += newTabs
+        }
+        newTabs.forEach { ExtensionManager.shared.didOpen($0) }
+        scheduleSave()
+        return summary
+    }
+
+    private func icon(for source: ArcImport.Space, taken: [Space]) -> String {
+        if let emoji = source.emoji, !emoji.isEmpty, emoji.count <= 2 { return emoji }
+        if let name = source.iconName?.lowercased(), let match = Space.icons.first(where: { $0 == name || $0 == name + ".fill" }) {
+            return match
+        }
+        let used = Set(taken.map(\.icon))
+        return Space.icons.first { !used.contains($0) } ?? Space.icons[0]
+    }
+
     func exportBookmarks() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.html]

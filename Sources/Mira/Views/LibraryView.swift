@@ -437,6 +437,7 @@ private struct BookmarksList: View {
                 Button("From \(source.name)") { store.importBookmarks(fromChromium: source) }
             }
             Button("From HTML file (Safari, Firefox…)") { store.importBookmarksFromFile() }
+            Button("Spaces and tabs from Arc…") { Task { await store.importFromArc() } }
             Divider()
             Button("Export as HTML…") { store.exportBookmarks() }
                 .disabled(bookmarks.bookmarks.isEmpty)

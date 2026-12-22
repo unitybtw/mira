@@ -210,6 +210,7 @@ struct BrowserCommands: Commands {
                 .keyboardShortcut("y")
             Button("Show Bookmarks") { store.showBookmarks() }
                 .keyboardShortcut("b", modifiers: [.command, .option])
+            Button("Import from Arc…") { Task { await store.importFromArc() } }
             Button("Put Other Tabs to Sleep") { store.sleepOtherTabs() }
             Button("Close Duplicate Tabs") { store.closeDuplicateTabs() }
             Button("Clear Today's Tabs") { store.clearTodayTabs() }

@@ -74,6 +74,7 @@
 - **Reader Mode (`⇧⌘R`)**, **Read Aloud (`⌥⌘R`)** with mini player & speed controls, and **On-Device Page Translation (`⌥⌘T`)**.
 - **Boosts (`⇧⌘B`)** — Per-site fonts, color tints, custom CSS, **Per-Site Dark Mode (`⌥⌘N`)**, and **Zap Element Hiding (`⌥⌘X`)**.
 - **Library (`⇧⌘L`)** — Bookmarks (with Chrome/Arc/Brave/Edge & HTML import/export), grouped History (`⌘Y`), Reading List (`⌥⌘L`), Downloads, and Archive.
+- **Move from Arc** — Bring over spaces (with colors and emoji), folders, pinned tabs, and favorites in one step. It only reads Arc's sidebar file, and running it again adds just what's missing.
 - **Web Panels & Space Notes (`⌥⌘P`)** — Persistent right-edge mobile/desktop web panels and per-space notes.
 - **Media Controls** — Tab mute indicators, sidebar mini player, and automatic Picture-in-Picture when leaving an active video tab.
 - **Web Extensions** — Support for unpacked folders and `.zip` extensions via `WKWebExtensionController`.
