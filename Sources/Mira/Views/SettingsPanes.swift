@@ -551,6 +551,7 @@ struct AISettingsPane: View {
 
 struct PrivacySettings: View {
     @EnvironmentObject private var store: BrowserStore
+    @ObservedObject private var preferences = Preferences.shared
     @ViewState private var asksHistory = false
     @ViewState private var asksData = false
     @ViewState private var historyResult: String?
@@ -581,6 +582,13 @@ struct PrivacySettings: View {
             } footer: {
                 Text("Private windows never save history or website data.")
                     .settingsFooter()
+            }
+
+            Section {
+                Toggle(isOn: $preferences.cleansCopiedLinks) {
+                    Text("Remove trackers from copied links")
+                    Text("Drops parts like utm_source and fbclid when you copy or share a link")
+                }
             }
         }
         .confirmationDialog("Clear browsing history?", isPresented: $asksHistory) {

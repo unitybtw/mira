@@ -289,7 +289,7 @@ private struct AddressPill: View {
         }
         .popover(isPresented: $store.isSharePresented, attachmentAnchor: .point(UnitPoint(x: 0.74, y: 1)), arrowEdge: .bottom) {
             if let tab = store.selectedTab, let url = tab.displayURL {
-                ShareView(url: url, title: tab.title)
+                ShareView(url: LinkCleaner.forSharing(url), title: tab.title)
                     .environmentObject(store)
             }
         }

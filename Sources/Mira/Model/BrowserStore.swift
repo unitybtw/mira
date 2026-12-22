@@ -1180,7 +1180,7 @@ final class BrowserStore: ObservableObject {
         guard let tab, let url = tab.displayURL else { return }
         let title = tab.title.replacingOccurrences(of: "[", with: "(").replacingOccurrences(of: "]", with: ")")
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString("[\(title)](\(url.absoluteString))", forType: .string)
+        NSPasteboard.general.setString("[\(title)](\(LinkCleaner.forSharing(url).absoluteString))", forType: .string)
         showToast("Markdown link copied", icon: "text.badge.checkmark")
     }
 
@@ -1477,9 +1477,14 @@ final class BrowserStore: ObservableObject {
 
     func copyLink(of tab: BrowserTab?) {
         guard let url = tab?.displayURL else { return }
+        copyLink(url)
+    }
+
+    func copyLink(_ url: URL) {
+        let shared = LinkCleaner.forSharing(url)
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(url.absoluteString, forType: .string)
-        showToast("Link copied", icon: "link")
+        NSPasteboard.general.setString(shared.absoluteString, forType: .string)
+        showToast(shared == url ? "Link copied" : "Link copied without trackers", icon: "link")
     }
 
     // MARK: - Medya

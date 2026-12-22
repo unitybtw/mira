@@ -248,9 +248,7 @@ private struct ReadingRow: View {
             Button("Open in New Tab") { _ = store.openTab(url: item.url) }
             Button(item.isRead ? "Mark as Unread" : "Mark as Read") { ReadingList.shared.setRead(item, !item.isRead) }
             Button("Copy Link") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(item.url.absoluteString, forType: .string)
-                store.showToast("Link copied", icon: "link")
+                store.copyLink(item.url)
             }
             Divider()
             Button("Remove from List") { withAnimation(BrowserStore.snappy) { ReadingList.shared.remove(item) } }
@@ -360,9 +358,7 @@ private struct HistoryRow: View {
             Button("Open in New Tab") { store.openTab(url: entry.url) }
             Button("Open in Private Window") { MiniWindows.shared.openPrivate(entry.url, store: store) }
             Button("Copy Link") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(entry.url.absoluteString, forType: .string)
-                store.showToast("Link copied", icon: "link")
+                store.copyLink(entry.url)
             }
             Divider()
             Button("Delete from History") { withAnimation(BrowserStore.snappy) { HistoryStore.shared.remove(entry) } }
@@ -572,9 +568,7 @@ private struct BookmarkRow: View {
                 }
             }
             Button("Copy Link") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(bookmark.url.absoluteString, forType: .string)
-                store.showToast("Link copied", icon: "link")
+                store.copyLink(bookmark.url)
             }
             Divider()
             Button("Delete") { withAnimation(BrowserStore.snappy) { bookmarks.remove(bookmark) } }
@@ -726,6 +720,9 @@ private struct DownloadRow: View {
             if isUnfinished {
                 Button("Cancel") { DownloadManager.shared.cancel(item) }
             }
+            if let source = item.sourceURL {
+                Button("Copy Download Link") { store.copyLink(source) }
+            }
             Button("Remove from List") { DownloadManager.shared.remove(item) }
         }
     }
@@ -751,9 +748,7 @@ private struct ArchiveRow: View {
         .contextMenu {
             Button("Reopen") { store.restore(entry) }
             Button("Copy Link") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(entry.url.absoluteString, forType: .string)
-                store.showToast("Link copied", icon: "link")
+                store.copyLink(entry.url)
             }
             Button("Delete from Archive") { store.removeFromArchive(entry) }
         }

@@ -114,6 +114,11 @@ final class Preferences: ObservableObject {
         didSet { defaults.set(sidebarStyle.rawValue, forKey: "mira.sidebarStyle") }
     }
 
+    /// Kopyalanan ve paylaşılan bağlantılardan takip parçaları (utm_…, fbclid) çıkarılsın mı.
+    @Published var cleansCopiedLinks: Bool {
+        didSet { defaults.set(cleansCopiedLinks, forKey: "mira.cleansCopiedLinks") }
+    }
+
     /// İlk açılıştaki karşılama ve kurulum akışı tamamlandı mı.
     @Published var hasOnboarded: Bool {
         didSet { defaults.set(hasOnboarded, forKey: "mira.hasOnboarded") }
@@ -192,6 +197,7 @@ final class Preferences: ObservableObject {
         archiveAfterHours = defaults.object(forKey: "mira.archiveAfterHours") as? Int ?? 12
         sleepAfterMinutes = defaults.object(forKey: "mira.sleepAfterMinutes") as? Int ?? 30
         preloadsTopResult = defaults.object(forKey: "mira.preloadsTopResult") as? Bool ?? true
+        cleansCopiedLinks = defaults.object(forKey: "mira.cleansCopiedLinks") as? Bool ?? true
         autoPictureInPicture = defaults.object(forKey: "mira.autoPiP") as? Bool ?? true
         sidebarStyle = SidebarStyle(rawValue: defaults.string(forKey: "mira.sidebarStyle") ?? "") ?? .arc
         appearance = AppearanceMode(rawValue: defaults.string(forKey: "mira.appearance") ?? "") ?? .system

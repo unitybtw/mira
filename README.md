@@ -66,6 +66,7 @@
 - **Password Vault (`⌥⌘K`)** — AES-GCM encrypted local vault with the key stored in Keychain, Touch ID autofill, strong password generator, and CSV import (Apple Passwords / Chrome / Safari).
 - **Isolated Content Worlds** — Feature scripts (styles, reader, agent, blocker, translator, media, passwords) run in dedicated `WKContentWorld`s, separate from `.page`.
 - **Safe Downloads (`⇧⌘J`)** — Pause, resume and retry with time left, automatic macOS quarantine metadata, and sanitized filenames.
+- **Links Without Trackers** — Copied and shared links drop `utm_…`, `fbclid` and similar parts (optional).
 
 ### Local AI (100% On-Device)
 - **Mira AI Chat (`⌘E`)** — Chat with the current page using **Apple Intelligence** (macOS 26+), **Ollama**, or **LM Studio**. Page content never leaves your Mac.
