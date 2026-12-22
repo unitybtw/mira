@@ -152,24 +152,32 @@ struct ContentView: View {
     @ViewBuilder
     private var paletteLayer: some View {
         let anchoredToSidebar = store.paletteEditsCurrentTab && store.isSidebarVisible
-        if anchoredToSidebar {
-            let addressTop = max(0, store.titlebar.centerY - Theme.topBarHeight / 2) + Theme.topBarHeight + 6
-            CommandPalette()
-                .padding(.leading, Theme.panelInset + 6)
-                .padding(.top, addressTop)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .transition(.scale(scale: 0.97, anchor: .topLeading).combined(with: .opacity))
-        } else {
-            GeometryReader { proxy in
+        GeometryReader { proxy in
+            if anchoredToSidebar {
+                let top = max(0, store.titlebar.centerY - Theme.topBarHeight / 2) + Theme.topBarHeight + 6
+                CommandPalette(session: store.paletteSession, maxListHeight: paletteListHeight(below: top, in: proxy.size))
+                    .padding(.leading, Theme.panelInset + 6)
+                    .padding(.trailing, 24)
+                    .padding(.top, top)
+            } else {
                 // Kenar çubuğu açıkken sayfa alanının ortasında durur, kenar çubuğunun üstüne taşmaz.
                 let leading = store.isSidebarVisible && proxy.size.width - store.sidebarWidth > 700 ? store.sidebarWidth : 0
-                CommandPalette()
+                let top = max(60, proxy.size.height * 0.16)
+                CommandPalette(session: store.paletteSession, maxListHeight: paletteListHeight(below: top, in: proxy.size))
+                    .padding(.horizontal, 24)
                     .frame(maxWidth: .infinity)
                     .padding(.leading, leading)
-                    .padding(.top, max(60, proxy.size.height * 0.16))
+                    .padding(.top, top)
             }
-            .transition(.paletteMorph)
         }
+        // Her açılış ayrı bir çubuktur; kapanmakta olan eskisi solarken yenisi boş gelir.
+        .id(store.paletteSession)
+        .transition(anchoredToSidebar ? .scale(scale: 0.97, anchor: .topLeading).combined(with: .opacity) : .paletteMorph)
+    }
+
+    /// Liste küçük pencerede alttan taşmaz.
+    private func paletteListHeight(below top: CGFloat, in size: CGSize) -> CGFloat {
+        min(452, max(140, size.height - top - 52 - 28))
     }
 
     /// Kenar çubuğu gizliyken fare sol kenara gelince yüzen kenar çubuğu açılır.

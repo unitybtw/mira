@@ -42,6 +42,8 @@ final class BrowserStore: ObservableObject {
     @Published private(set) var isBlockerEnabled = ContentBlocker.shared.isEnabled
     @Published private(set) var isPaletteVisible = false
     @Published private(set) var paletteEditsCurrentTab = false
+    /// Her açılışta artar: kapanırken yeniden açılan çubuk eski yazıyı ve seçimi taşımaz.
+    private(set) var paletteSession = 0
     @Published private(set) var isSidebarVisible = true
     /// Adres çubuğundaki paylaş / QR paneli.
     @Published var isSharePresented = false
@@ -247,7 +249,8 @@ final class BrowserStore: ObservableObject {
         }
         if prerendered?.url == url { return }
         prerenderTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(250))
+            // Kartın açılma hareketi bitene kadar beklenir; web görünümü yaratmak o karede takılma yapıyordu.
+            try? await Task.sleep(for: .milliseconds(350))
             guard let self, !Task.isCancelled, self.isPaletteVisible else { return }
             self.discardPrerender()
             let dataStore = self.dataStore(forSpace: self.currentSpaceID, favorite: false)
@@ -411,6 +414,8 @@ final class BrowserStore: ObservableObject {
             return
         }
         if peekTab != nil { closePeek(); return }
+        // Komut çubuğu açıkken ⌘W arkadaki sekmeyi değil çubuğu kapatır.
+        if isPaletteVisible, selectedTab != nil { hidePalette(); return }
         if let selectedTab { close(selectedTab) }
     }
 
@@ -1797,9 +1802,27 @@ final class BrowserStore: ObservableObject {
 
     func showPalette(editCurrentTab: Bool) {
         if peekTab != nil { closePeek() }
+        pendingSplitFromID = nil
+        let edits = editCurrentTab && selectedTab != nil
+        if isPaletteVisible, paletteEditsCurrentTab == edits { return }
+        HistoryStore.shared.prepareSearch()
+        discardPrerender()
+        paletteSession += 1
         withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
-            paletteEditsCurrentTab = editCurrentTab && selectedTab != nil
+            paletteEditsCurrentTab = edits
             isPaletteVisible = true
+        }
+    }
+
+    /// Komut çubuğu bölünmüş görünümün ikinci yarısını seçmek için mi açık?
+    var isChoosingSplitTab: Bool { pendingSplitFromID != nil }
+
+    /// ⌘T: açıkken yeniden basınca kapanır (Arc gibi). Hiç sekme yokken açık kalır.
+    func toggleNewTabPalette() {
+        if isPaletteVisible, !paletteEditsCurrentTab, selectedTab != nil {
+            hidePalette()
+        } else {
+            showPalette(editCurrentTab: false)
         }
     }
 
@@ -1807,6 +1830,13 @@ final class BrowserStore: ObservableObject {
         withAnimation(.easeOut(duration: 0.16)) { isPaletteVisible = false }
         pendingSplitFromID = nil
         discardPrerender()
+    }
+
+    /// Komut çubuğundan seçilen açık sekme: normalde ona geçilir, bölünmüş görünüm için açıldıysa yanına gelir.
+    func openFromPalette(_ tab: BrowserTab) {
+        let splits = pendingSplitFromID != nil
+        hidePalette()
+        if splits { openSplit(with: tab) } else { select(tab) }
     }
 
     func openFromPalette(_ url: URL) {

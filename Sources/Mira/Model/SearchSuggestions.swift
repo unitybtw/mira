@@ -6,8 +6,11 @@ import Foundation
 final class SearchSuggestions: ObservableObject {
     static let shared = SearchSuggestions()
 
-    @Published private(set) var query = ""
+    /// Yalnızca sonuçlar yayınlanır; her harfte görünüm bir kez çizilsin.
+    private(set) var query = ""
     @Published private(set) var results: [String] = []
+    /// Bu yazı için yanıt bekleniyor mu (liste o sırada küçülüp yeniden büyümesin).
+    private(set) var isLoading = false
 
     private var task: Task<Void, Never>?
     private var cache: [String: [String]] = [:]
@@ -26,36 +29,58 @@ final class SearchSuggestions: ObservableObject {
     /// Yazılan metin değişince çağrılır.
     func update(for text: String) {
         let text = text.trimmingCharacters(in: .whitespaces)
+        if text == query, isLoading { return }
         task?.cancel()
         query = text
-        // Adres gibi görünen ya da çok kısa metinler için istek atılmaz.
-        guard isEnabled, !text.isEmpty, text.count <= 120, !text.contains("://"), !text.hasPrefix("/") else {
-            results = []
+        isLoading = false
+        guard isEnabled, !text.isEmpty, text.count <= 120, !Self.looksPrivate(text) else {
+            publish([])
             return
         }
-        let key = Preferences.shared.searchEngine.rawValue + "|" + text.lowercased()
+        let engine = Preferences.shared.searchEngine
+        let lower = text.lowercased()
+        let key = engine.rawValue + "|" + lower
         if let cached = cache[key] {
-            results = cached
+            publish(cached)
             return
         }
         // Yeni sonuçlar gelene kadar hâlâ uyan eski öneriler ekranda kalır; liste titremez.
-        results = results.filter { $0.lowercased().hasPrefix(text.lowercased()) && $0.lowercased() != text.lowercased() }
-        let engine = Preferences.shared.searchEngine
+        publish(results.filter { $0.lowercased().hasPrefix(lower) && $0.lowercased() != lower })
+        isLoading = true
         task = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(90))
+            try? await Task.sleep(for: .milliseconds(70))
             guard !Task.isCancelled, let self, let url = engine.suggestionURL(for: text) else { return }
-            guard let fetched = await self.fetch(url), !Task.isCancelled, self.query == text else { return }
+            let fetched = await self.fetch(url)
+            guard !Task.isCancelled, self.query == text else { return }
+            self.isLoading = false
+            guard let fetched else { return }
             let cleaned = Self.clean(fetched, query: text)
-            self.cache[key] = cleaned
             if self.cache.count > 300 { self.cache.removeAll() }
-            self.results = cleaned
+            self.cache[key] = cleaned
+            self.publish(cleaned)
         }
     }
 
     func reset() {
         task?.cancel()
         query = ""
-        results = []
+        isLoading = false
+        publish([])
+    }
+
+    private func publish(_ list: [String]) {
+        if results != list { results = list }
+    }
+
+    /// Tam adresler, yerel sunucular ve IP adresleri arama motoruna gönderilmez.
+    static func looksPrivate(_ text: String) -> Bool {
+        if text.contains("://") || text.hasPrefix("/") { return true }
+        guard !text.contains(" ") else { return false }
+        let host = text.split(whereSeparator: { $0 == "/" || $0 == ":" }).first.map { $0.lowercased() } ?? ""
+        if host == "localhost" || host.hasSuffix(".local") { return true }
+        if text.contains("."), text.contains("/") || text.contains(":") || text.contains("@") { return true }
+        let parts = host.split(separator: ".")
+        return parts.count >= 3 && parts.allSatisfy { UInt8($0) != nil }
     }
 
     private func fetch(_ url: URL) async -> [String]? {
@@ -78,7 +103,7 @@ final class SearchSuggestions: ObservableObject {
         var seen = Set<String>()
         return list
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty && $0.lowercased() != query.lowercased() && seen.insert($0.lowercased()).inserted }
+            .filter { !$0.isEmpty && !$0.hasPrefix("=") && $0.lowercased() != query.lowercased() && seen.insert($0.lowercased()).inserted }
             .prefix(6)
             .map { $0 }
     }

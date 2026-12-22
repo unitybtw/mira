@@ -103,7 +103,7 @@ struct BrowserCommands: Commands {
                 .keyboardShortcut(",", modifiers: .command)
         }
         CommandGroup(replacing: .newItem) {
-            Button("New Tab") { store.showPalette(editCurrentTab: false) }
+            Button("New Tab") { store.toggleNewTabPalette() }
                 .keyboardShortcut("t")
             Button("New Private Window") { MiniWindows.shared.openPrivate(store: store) }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
