@@ -167,7 +167,8 @@ extension WebPanels: WKUIDelegate, WKNavigationDelegate {
     /// Panelde yeni pencere açmak isteyen bağlantılar tarayıcıda yeni sekmede açılır.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if let url = navigationAction.request.url { _ = store?.openTab(url: url) }
+        if let url = navigationAction.request.url, SiteIdentity.canOpen(url, from: webView.url),
+           SiteIdentity.isUserInitiated(navigationAction) { _ = store?.openTab(url: url) }
         return nil
     }
 
@@ -175,7 +176,7 @@ extension WebPanels: WKUIDelegate, WKNavigationDelegate {
                  decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         // ⌘ + tık: tarayıcıda yeni sekme.
         if navigationAction.navigationType == .linkActivated, navigationAction.modifierFlags.contains(.command),
-           let url = navigationAction.request.url {
+           let url = navigationAction.request.url, SiteIdentity.canOpen(url, from: webView.url) {
             _ = store?.openTab(url: url)
             decisionHandler(.cancel)
             return

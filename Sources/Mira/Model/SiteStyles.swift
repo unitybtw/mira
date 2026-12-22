@@ -360,7 +360,7 @@ final class SiteStyles: NSObject, ObservableObject {
           el.style.transform = 'scale(.96)';
           setTimeout(() => { el.style.setProperty('display', 'none', 'important'); }, 260);
           box.style.display = 'none';
-          try { window.webkit.messageHandlers.miraZap.postMessage({ host: location.hostname, selector }); } catch (err) {}
+          try { window.webkit.messageHandlers.miraZap.postMessage({ selector }); } catch (err) {}
         };
         const key = (e) => { if (e.key === 'Escape') { block(e); stop(); } };
         const stop = () => {
@@ -390,9 +390,12 @@ extension SiteStyles: WKScriptMessageHandler {
     nonisolated func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         MainActor.assumeIsolated {
             guard let body = message.body as? [String: Any],
-                  let host = body["host"] as? String, let selector = body["selector"] as? String, !selector.isEmpty else { return }
+                  let selector = body["selector"] as? String, !selector.isEmpty else { return }
             // Gizli pencerede gizlenen öğeler diske (UserDefaults) yazılmaz.
             if message.webView?.configuration.websiteDataStore.isPersistent == false { return }
+            // Site adı sayfadan gelen metinden değil çerçevenin gerçek kökeninden alınır.
+            let host = message.frameInfo.securityOrigin.host
+            guard !host.isEmpty else { return }
             SiteStyles.shared.addZap(selector, for: host)
         }
     }

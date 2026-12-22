@@ -848,7 +848,8 @@ extension BrowserTab: WKNavigationDelegate {
             return .cancel
         }
 
-        if navigationAction.navigationType == .linkActivated, let url = navigationAction.request.url {
+        if navigationAction.navigationType == .linkActivated, let url = navigationAction.request.url,
+           SiteIdentity.canOpen(url, from: webView.url) {
             let flags = navigationAction.modifierFlags
             // Gizli pencerede bağlantılar gizli kalır: yeni gizli pencerede açılır.
             if isPrivate, flags.contains(.command) || flags.contains(.shift) {
@@ -870,7 +871,12 @@ extension BrowserTab: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse) async -> WKNavigationResponsePolicy {
-        navigationResponse.canShowMIMEType ? .allow : (isPrerender ? .cancel : .download)
+        // Sunucu "bunu indir" dediyse dosya gösterilebilir türde olsa da sayfa olarak açılmaz: başkasının yüklediği
+        // bir HTML dosyası sitenin kendi sayfası gibi görünemez.
+        let disposition = (navigationResponse.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition")
+        let isAttachment = disposition?.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("attachment") == true
+        if navigationResponse.canShowMIMEType, !isAttachment { return .allow }
+        return isPrerender ? .cancel : .download
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
@@ -1034,7 +1040,7 @@ extension BrowserTab: WKUIDelegate {
         case .microphone: [.microphone]
         default: [.camera, .microphone]
         }
-        let host = origin.host.isEmpty ? (webView.url?.host() ?? "") : origin.host
+        guard let host = SiteIdentity.host(of: frame, origin: origin, in: webView) else { return .deny }
         return await askPermission(host: host, devices: devices) ? .grant : .deny
     }
 
@@ -1057,7 +1063,7 @@ extension BrowserTab: WKUIDelegate {
         requestGeolocationPermissionFor origin: WKSecurityOrigin,
         initiatedBy frame: WKFrameInfo
     ) async -> WKPermissionDecision {
-        let host = origin.host.isEmpty ? (webView.url?.host() ?? "") : origin.host
+        guard let host = SiteIdentity.host(of: frame, origin: origin, in: webView) else { return .deny }
         return await askPermission(host: host, devices: [.location]) ? .grant : .deny
     }
 
@@ -1069,7 +1075,7 @@ extension BrowserTab: WKUIDelegate {
         frame: WKFrameInfo,
         decisionHandler: @escaping (Bool) -> Void
     ) {
-        let host = origin.host.isEmpty ? (webView.url?.host() ?? "") : origin.host
+        guard let host = SiteIdentity.host(of: frame, origin: origin, in: webView) else { decisionHandler(false); return }
         Task { @MainActor in decisionHandler(await askPermission(host: host, devices: [.location])) }
     }
 
@@ -1082,7 +1088,7 @@ extension BrowserTab: WKUIDelegate {
         withSystemAudio: Bool,
         decisionHandler: @escaping (Int) -> Void
     ) {
-        let host = origin.host.isEmpty ? (webView.url?.host() ?? "") : origin.host
+        guard let host = SiteIdentity.host(of: frame, origin: origin, in: webView) else { decisionHandler(0); return }
         Task { @MainActor in
             // 0: reddet, 1: ekran seçici (WKDisplayCapturePermissionDecision)
             decisionHandler(await askPermission(host: host, devices: [.screen]) ? 1 : 0)
@@ -1209,8 +1215,12 @@ extension BrowserTab: WKUIDelegate {
 
         let alert = NSAlert()
         let origin = frame.securityOrigin
-        let host = origin.host.isEmpty ? (webView.url?.host() ?? "This page") : origin.host
-        alert.messageText = "\(host) says:"
+        // Kimliği belirsiz bir çerçeve sitenin kendisi gibi konuşamaz.
+        if let host = SiteIdentity.host(of: frame, origin: origin, in: webView) {
+            alert.messageText = "\(host.isEmpty ? "This page" : host) says:"
+        } else {
+            alert.messageText = "An embedded page on \(webView.url?.host() ?? "this site") says:"
+        }
         alert.informativeText = message.count > 2000 ? String(message.prefix(2000)) + "…" : message
         buttons.forEach { alert.addButton(withTitle: $0) }
         if buttons.count > 1 { alert.buttons.last?.keyEquivalent = "\u{1b}" }
@@ -1279,6 +1289,7 @@ extension BrowserTab: WKWebExtensionTab {
     }
 
     func loadURL(_ url: URL, for context: WKWebExtensionContext, completionHandler: @escaping ((any Error)?) -> Void) {
+        guard SiteIdentity.canExtensionOpen(url) else { completionHandler(URLError(.unsupportedURL)); return }
         load(url)
         completionHandler(nil)
     }

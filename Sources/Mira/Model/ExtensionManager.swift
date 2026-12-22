@@ -425,6 +425,11 @@ extension ExtensionManager: WKWebExtensionControllerDelegate {
         completionHandler: @escaping ((any WKWebExtensionTab)?, (any Error)?) -> Void
     ) {
         guard let store else { completionHandler(nil, nil); return }
+        // Eklenti yerel dosya açtıramaz (Safari ve Chrome'daki gibi).
+        if let url = configuration.url, !SiteIdentity.canExtensionOpen(url) {
+            completionHandler(nil, URLError(.unsupportedURL))
+            return
+        }
         let tab = store.openTab(url: configuration.url, select: configuration.shouldBeActive)
         completionHandler(tab, nil)
     }
@@ -436,16 +441,17 @@ extension ExtensionManager: WKWebExtensionControllerDelegate {
         completionHandler: @escaping ((any WKWebExtensionWindow)?, (any Error)?) -> Void
     ) {
         guard let store else { completionHandler(nil, nil); return }
+        let urls = configuration.tabURLs.filter(SiteIdentity.canExtensionOpen)
         if configuration.shouldBePrivate {
-            if configuration.tabURLs.isEmpty {
+            if urls.isEmpty {
                 MiniWindows.shared.openPrivate(nil, store: store)
             } else {
-                for url in configuration.tabURLs { MiniWindows.shared.openPrivate(url, store: store) }
+                for url in urls { MiniWindows.shared.openPrivate(url, store: store) }
             }
             completionHandler(nil, nil)
             return
         }
-        for url in configuration.tabURLs { store.openTab(url: url) }
+        for url in urls { store.openTab(url: url) }
         completionHandler(window, nil)
     }
 

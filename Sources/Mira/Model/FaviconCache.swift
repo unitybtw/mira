@@ -14,11 +14,14 @@ final class FaviconCache {
     private let images = NSCache<NSString, NSImage>()
     private var inFlight: [String: Task<NSImage?, Never>] = [:]
     private var failures: [String: Date] = [:]
-    private static let maxBytes = 1_000_000
+    private nonisolated static let maxBytes = 1_000_000
 
     private let session: URLSession = {
         let configuration = URLSessionConfiguration.default
         configuration.timeoutIntervalForRequest = 8
+        // Simge isteği çerez taşımaz ve bırakmaz: siteler alanlar arasında bu yoldan eşleştirme yapamaz.
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
         configuration.httpAdditionalHeaders = ["Accept": "image/*"]
         return URLSession(configuration: configuration)
     }()
@@ -32,6 +35,22 @@ final class FaviconCache {
 
     private init() {
         images.countLimit = 400
+    }
+
+    /// Sınırı aşan dosya sonuna kadar indirilmez.
+    private nonisolated static func download(_ url: URL, with session: URLSession) async -> Data? {
+        if url.scheme?.lowercased() == "data" { return try? await session.data(from: url).0 }
+        guard let (bytes, response) = try? await session.bytes(from: url) else { return nil }
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { bytes.task.cancel(); return nil }
+        guard response.expectedContentLength <= Int64(maxBytes) else { bytes.task.cancel(); return nil }
+        var data = Data()
+        do {
+            for try await byte in bytes {
+                data.append(byte)
+                if data.count > maxBytes { bytes.task.cancel(); return nil }
+            }
+        } catch { return nil }
+        return data
     }
 
     /// Sitenin kök favicon adresi (port korunur: "http://localhost:3000/favicon.ico").
@@ -55,8 +74,7 @@ final class FaviconCache {
 
         let session = isPrivate ? privateSession : session
         let task = Task<NSImage?, Never> {
-            guard let (data, response) = try? await session.data(from: url), data.count <= Self.maxBytes else { return nil }
-            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
+            guard let data = await Self.download(url, with: session) else { return nil }
             return NSImage(data: data)
         }
         if !isPrivate { inFlight[key] = task }

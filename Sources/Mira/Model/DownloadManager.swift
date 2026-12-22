@@ -182,7 +182,8 @@ final class DownloadManager: NSObject, ObservableObject, WKDownloadDelegate {
     /// ("fatura\u{202E}fdp.app" gibi uzantı gizleme hileleri) ve baştaki nokta kaldırılır.
     static func safeFilename(_ raw: String) -> String {
         let invisible: Set<Unicode.Scalar> = ["\u{202A}", "\u{202B}", "\u{202C}", "\u{202D}", "\u{202E}",
-                                              "\u{2066}", "\u{2067}", "\u{2068}", "\u{2069}", "\u{200E}", "\u{200F}"]
+                                              "\u{2066}", "\u{2067}", "\u{2068}", "\u{2069}", "\u{200E}", "\u{200F}",
+                                              "\u{061C}", "\u{200B}", "\u{2028}", "\u{2029}", "\u{2060}", "\u{FEFF}"]
         var scalars = String.UnicodeScalarView()
         for scalar in raw.unicodeScalars where !invisible.contains(scalar) && scalar.value >= 0x20 && scalar.value != 0x7F {
             scalars.append(scalar == "/" || scalar == ":" || scalar == "\\" ? "-" : scalar)
