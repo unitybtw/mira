@@ -283,6 +283,8 @@ private struct ToastView: View {
         .foregroundStyle(.white)
         .padding(.horizontal, 16)
         .frame(height: 34)
+        // Beyaz sayfanın üstünde de okunsun: cam tek başına fazla açılıyor.
+        .background(.black.opacity(0.45), in: Capsule())
         .glassCapsule(tint: .black.opacity(Theme.usesGlass ? 0.55 : 0))
         .environment(\.colorScheme, .dark)
         .frame(maxWidth: 420)

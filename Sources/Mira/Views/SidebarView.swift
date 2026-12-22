@@ -683,7 +683,8 @@ private struct InlineNameField: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        TextField("Ad", text: $text)
+        TextField("", text: $text)
+            .placeholder("Name", isShown: text.isEmpty)
             .textFieldStyle(.plain)
             .font(.system(size: size, weight: weight))
             .foregroundStyle(store.theme.foreground)

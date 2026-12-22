@@ -116,7 +116,7 @@ struct SiteInfoPanel: View {
             }
         }
         .font(.system(size: 13))
-        .foregroundStyle(store.theme.foreground)
+        .foregroundStyle(.primary)
         .frame(width: 330)
         .environment(\.colorScheme, store.colorScheme)
         .animation(BrowserStore.snappy, value: needsReload)
@@ -134,7 +134,7 @@ struct SiteInfoPanel: View {
                 .frame(width: 44, height: 44)
                 .background(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(store.theme.tileFill)
+                        .fill(.primary.opacity(0.06))
                         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.primary.opacity(0.06), lineWidth: 0.5))
                 )
             VStack(alignment: .leading, spacing: 5) {
@@ -172,7 +172,7 @@ struct SiteInfoPanel: View {
                         }
                     }
                     .font(.system(size: 11))
-                    .foregroundStyle(store.theme.secondaryForeground)
+                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
@@ -220,7 +220,7 @@ struct SiteInfoPanel: View {
             HStack(spacing: 0) {
                 StepButton(systemName: "minus") { tab.zoom(by: -1); zoom = tab.webView.pageZoom }
                 Button { tab.resetZoom(); zoom = tab.webView.pageZoom } label: {
-                    Text("%\(Int((zoom * 100).rounded()))")
+                    Text("\(Int((zoom * 100).rounded()))%")
                         .font(.system(size: 12, weight: .semibold).monospacedDigit())
                         .contentTransition(.numericText())
                         .frame(width: 48)
@@ -230,11 +230,11 @@ struct SiteInfoPanel: View {
                 StepButton(systemName: "plus") { tab.zoom(by: 1); zoom = tab.webView.pageZoom }
             }
             .padding(3)
-            .background(Capsule().fill(store.theme.tileFill))
+            .background(Capsule().fill(.primary.opacity(0.06)))
         }
         .padding(.horizontal, 12)
         .frame(height: 44)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(store.theme.tileFill))
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.primary.opacity(0.06)))
         .animation(.snappy, value: zoom)
     }
 
@@ -292,7 +292,7 @@ struct SiteInfoPanel: View {
                 }
             }
         }
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(store.theme.tileFill))
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.primary.opacity(0.06)))
     }
 
     @ViewBuilder
@@ -304,6 +304,7 @@ struct SiteInfoPanel: View {
                 Spacer()
                 Button("Reset this site's settings") {
                     permissions.remove(host: host)
+                    store.blockerSettingsChanged()
                     zoom = 1
                     tab.resetZoom()
                     markReload()

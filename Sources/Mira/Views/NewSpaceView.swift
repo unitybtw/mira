@@ -69,7 +69,8 @@ struct NewSpaceView: View {
             .buttonStyle(PressableStyle())
             .tooltip("Choose icon")
 
-            TextField("Space name", text: draftBinding.name)
+            TextField("", text: draftBinding.name)
+                .placeholder("Space name", isShown: store.spaceDraft?.name.isEmpty ?? false)
                 .textFieldStyle(.plain)
                 .font(.system(size: 14, weight: .medium))
                 .focused($nameFocused)

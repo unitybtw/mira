@@ -310,7 +310,8 @@ extension View {
     func glassBackground(cornerRadius: CGFloat, tint: Color? = nil, interactive: Bool = false) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         if #available(macOS 26.0, *) {
-            glassEffect(.regular.tint(tint).interactive(interactive), in: shape)
+            modifier(DarkGlassBacking(shape: shape))
+                .glassEffect(.regular.tint(tint).interactive(interactive), in: shape)
         } else {
             background(.regularMaterial, in: shape)
                 .overlay(shape.strokeBorder(.primary.opacity(0.08)))
@@ -322,12 +323,25 @@ extension View {
     @ViewBuilder
     func glassCapsule(tint: Color? = nil, interactive: Bool = false) -> some View {
         if #available(macOS 26.0, *) {
-            glassEffect(.regular.tint(tint).interactive(interactive), in: Capsule())
+            modifier(DarkGlassBacking(shape: Capsule(), isOn: tint == nil))
+                .glassEffect(.regular.tint(tint).interactive(interactive), in: Capsule())
         } else {
             background(.regularMaterial, in: Capsule())
                 .overlay(Capsule().strokeBorder(.primary.opacity(0.08)))
                 .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
         }
+    }
+}
+
+/// Koyu görünümde cam beyaz bir sayfanın üstündeyken griye açılıyor ve beyaz yazı okunmuyordu;
+/// yazının arkasına hafif bir karartma koyar. Açık görünümde hiçbir şey değişmez.
+private struct DarkGlassBacking<S: Shape>: ViewModifier {
+    let shape: S
+    var isOn = true
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content.background(shape.fill(.black.opacity(isOn && scheme == .dark ? 0.38 : 0)))
     }
 }
 
@@ -372,6 +386,23 @@ extension View {
     /// ("Books Standing Vertically On A Shelf") değil, ne yaptıklarıyla okunur.
     func tooltip(_ text: String) -> some View {
         modifier(TooltipModifier(text: text))
+    }
+}
+
+extension View {
+    /// Düz metin alanlarının ipucu yazısı. Cam yüzeydeki alanlarda sistem kendi ipucunu soluklaştırmıyor;
+    /// yazılmış gerçek metinden ayırt edilemiyordu. Alanın hemen ardına eklenir ki yazı tipi ikisine de uygulansın.
+    func placeholder(_ text: String, isShown: Bool) -> some View {
+        overlay(alignment: .topLeading) {
+            if isShown {
+                Text(text)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .accessibilityLabel(text)
     }
 }
 

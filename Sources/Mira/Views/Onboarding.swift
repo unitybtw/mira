@@ -185,7 +185,8 @@ struct OnboardingView: View {
                     SectionLabel("First Space", theme: theme)
                     HStack(spacing: 10) {
                         SpaceIconPicker(selected: $spaceIcon, theme: theme)
-                        TextField("Space name", text: $spaceName)
+                        TextField("", text: $spaceName)
+                            .placeholder("Space name", isShown: spaceName.isEmpty)
                             .textFieldStyle(.plain)
                             .font(.system(size: 15, weight: .medium))
                             .foregroundStyle(theme.foreground)

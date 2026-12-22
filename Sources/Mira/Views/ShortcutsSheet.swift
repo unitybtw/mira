@@ -102,7 +102,8 @@ struct ShortcutsSheet: View {
                 Spacer()
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("Search", text: $query)
+                    TextField("", text: $query)
+                        .placeholder("Search", isShown: query.isEmpty)
                         .textFieldStyle(.plain)
                         .focused($isFocused)
                         .onKeyPress(.escape) { store.toggleShortcuts(); return .handled }
@@ -145,14 +146,14 @@ struct ShortcutsSheet: View {
         }
         .frame(width: 720)
         .frame(maxHeight: 600)
-        .padding(.vertical, 44)
         .background(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .fill(store.colorScheme == .dark ? Color(white: 0.13).opacity(0.85) : Color.white.opacity(0.9))
         )
         .glassBackground(cornerRadius: 24)
         .shadow(color: .black.opacity(0.25), radius: 40, y: 18)
-        .foregroundStyle(store.theme.foreground)
+        .padding(.vertical, 44)
+        .foregroundStyle(.primary)
         .environment(\.colorScheme, store.colorScheme)
         .animation(.snappy(duration: 0.2), value: query)
         .onAppear { Task { @MainActor in isFocused = true } }

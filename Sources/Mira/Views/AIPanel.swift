@@ -552,7 +552,8 @@ private struct Composer: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         VStack(alignment: .leading, spacing: 6) {
-            TextField(assistant.mode == .chat ? "Ask Mira…" : "What should I do?", text: $assistant.draft, axis: .vertical)
+            TextField("", text: $assistant.draft, axis: .vertical)
+                .placeholder(assistant.mode == .chat ? "Ask Mira…" : "What should I do?", isShown: assistant.draft.isEmpty)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13.5))
                 .lineLimit(1...8)

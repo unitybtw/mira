@@ -80,7 +80,7 @@ struct TabPreviewCard: View {
         )
         .glassBackground(cornerRadius: 17)
         .shadow(color: .black.opacity(0.2), radius: 20, y: 8)
-        .foregroundStyle(store.theme.foreground)
+        .foregroundStyle(.primary)
         .environment(\.colorScheme, store.colorScheme)
     }
 

@@ -33,13 +33,13 @@ struct ShareView: View {
                         .lineLimit(1)
                     Text(url.host().map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 } ?? url.absoluteString)
                         .font(.system(size: 11.5))
-                        .foregroundStyle(store.theme.secondaryForeground)
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
                 .padding(.horizontal, 6)
                 Text("Scan with your phone's camera")
                     .font(.system(size: 11))
-                    .foregroundStyle(store.theme.secondaryForeground)
+                    .foregroundStyle(.secondary)
             }
 
             HStack(spacing: 8) {
@@ -73,7 +73,7 @@ struct ShareView: View {
         }
         .padding(18)
         .frame(width: 300)
-        .foregroundStyle(store.theme.foreground)
+        .foregroundStyle(.primary)
         .environment(\.colorScheme, store.colorScheme)
         .onAppear { withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) { appeared = true } }
     }
@@ -110,9 +110,11 @@ private struct ServiceButton: View {
 /// Keskin QR kodu: her modül piksel piksel büyütülür, bulanıklaşmaz.
 struct QRCodeImage: View {
     let text: String
+    private static let sharedContext = CIContext()
+    private static let cache = NSCache<NSString, NSImage>()
 
     var body: some View {
-        if let image = Self.render(text, scale: 12) {
+        if let image = Self.cachedRender(text, scale: 12) {
             Image(nsImage: image)
                 .interpolation(.none)
                 .resizable()
@@ -122,13 +124,20 @@ struct QRCodeImage: View {
         }
     }
 
+    private static func cachedRender(_ text: String, scale: CGFloat) -> NSImage? {
+        let key = "\(scale)|\(text)" as NSString
+        if let existing = cache.object(forKey: key) { return existing }
+        guard let image = render(text, scale: scale) else { return nil }
+        cache.setObject(image, forKey: key)
+        return image
+    }
+
     static func render(_ text: String, scale: CGFloat) -> NSImage? {
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(text.utf8)
         filter.correctionLevel = "M"
         guard let output = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: scale, y: scale)) else { return nil }
-        let context = CIContext()
-        guard let cgImage = context.createCGImage(output, from: output.extent) else { return nil }
+        guard let cgImage = sharedContext.createCGImage(output, from: output.extent) else { return nil }
         return NSImage(cgImage: cgImage, size: NSSize(width: output.extent.width, height: output.extent.height))
     }
 

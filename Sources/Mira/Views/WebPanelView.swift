@@ -227,7 +227,8 @@ private struct AddPanelView: View {
 
                 HStack(spacing: 8) {
                     Image(systemName: "globe").foregroundStyle(.secondary)
-                    TextField("Enter an address, e.g. web.whatsapp.com", text: $address)
+                    TextField("", text: $address)
+                        .placeholder("Enter an address, e.g. web.whatsapp.com", isShown: address.isEmpty)
                         .textFieldStyle(.plain)
                         .focused($isFocused)
                         .onSubmit(addTyped)

@@ -217,7 +217,8 @@ struct MiniBrowserView: View {
                 if tab.displayURL != nil, !addressFocused {
                     FaviconView(tab: tab, size: 13)
                 }
-                TextField("Search privately or enter address", text: $address)
+                TextField("", text: $address)
+                    .placeholder("Search privately or enter address", isShown: address.isEmpty)
                     .textFieldStyle(.plain)
                     .font(.system(size: 12.5))
                     .focused($addressFocused)
