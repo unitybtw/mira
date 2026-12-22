@@ -702,7 +702,7 @@ struct WebsiteSettings: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Permissions, JavaScript, blocker exceptions and zoom return to their defaults.")
+            Text("Permissions, JavaScript, blocker exceptions, pop-ups and zoom return to their defaults.")
         }
     }
 }
@@ -732,6 +732,10 @@ private struct WebsiteRow: View {
                 get: { permissions.isBlockerEnabled(for: host) },
                 set: { permissions.setBlocker($0, for: host); store.blockerSettingsChanged() }
             ))
+            Toggle("Pop-ups without a click", isOn: Binding(
+                get: { permissions.allowsPopups(for: host) },
+                set: { permissions.setPopups($0, for: host) }
+            ))
             LabeledContent("Zoom", value: "\(Int((SiteZoom.value(for: host) * 100).rounded()))%")
             LabeledContent("All settings for this site") {
                 Button("Reset", role: .destructive, action: reset)
@@ -755,6 +759,7 @@ private struct WebsiteRow: View {
         }
         if !permissions.isJavaScriptEnabled(for: host) { parts.append("JavaScript off") }
         if !permissions.isBlockerEnabled(for: host) { parts.append("Ad blocker off") }
+        if permissions.allowsPopups(for: host) { parts.append("Pop-ups allowed") }
         let zoom = SiteZoom.value(for: host)
         if abs(zoom - 1) > 0.001 { parts.append("Zoom \(Int((zoom * 100).rounded()))%") }
         return parts.joined(separator: ", ")

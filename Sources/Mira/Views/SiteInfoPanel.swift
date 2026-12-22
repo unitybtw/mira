@@ -108,6 +108,7 @@ struct SiteInfoPanel: View {
             if !host.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
                     tiles
+                    popupRow
                     zoomRow
                     actionRows
                     if needsReload {
@@ -213,6 +214,38 @@ struct SiteInfoPanel: View {
             SiteTile(icon: "moon.fill", title: "Dark", isOn: styles.isDark(for: host), color: .purple) {
                 styles.setDark(!styles.isDark(for: host), for: host)
             }
+        }
+    }
+
+    // MARK: Açılır pencereler
+
+    /// Yalnızca site pencere açmayı denediyse ya da izinliyse görünür.
+    @ViewBuilder
+    private var popupRow: some View {
+        let isAllowed = permissions.allowsPopups(for: host)
+        let blocked = tab.blockedPopups.count
+        if isAllowed || blocked > 0 {
+            HStack(spacing: 10) {
+                Image(systemName: "macwindow.on.rectangle")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 18)
+                Text("Pop-ups")
+                Spacer()
+                Text(isAllowed ? "Allowed" : "\(blocked) blocked")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                Toggle("Allow pop-ups", isOn: Binding(
+                    get: { isAllowed },
+                    set: { if $0 { tab.allowPopups() } else { permissions.setPopups(false, for: host) } }
+                ))
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 44)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.primary.opacity(0.06)))
         }
     }
 
@@ -336,7 +369,7 @@ struct SiteInfoPanel: View {
         switch dataState {
         case .unknown: "Calculating…"
         case .none: "This site stores no data"
-        case .some: "This site stores data in the browser"
+        case .some: "Stores data on this Mac"
         case .cleared: "Cleared"
         }
     }
@@ -463,7 +496,7 @@ private struct PermissionTile: View {
                  title: device.name,
                  isOn: state == true,
                  color: tint,
-                 status: state == true ? "Allowed" : state == false ? "Blocked" : "Ask every time") {
+                 status: state == true ? "Allowed" : state == false ? "Blocked" : "Ask") {
             switch state {
             case .none: permissions.set(true, for: host, devices: [device])
             case .some(true): permissions.set(false, for: host, devices: [device])

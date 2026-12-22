@@ -1682,9 +1682,20 @@ final class BrowserStore: ObservableObject {
         dismissToast(after: batch == nil ? 1.8 : 6)
     }
 
+    /// Sayfa tıklama olmadan pencere açmak istedi.
+    func showBlockedPopup(of tab: BrowserTab, host: String) {
+        withAnimation(Self.snappy) {
+            toast = Toast(message: "Blocked a pop-up from \(SitePermissions.key(host))", icon: "macwindow.badge.plus", action: .allowPopups(tab.id))
+        }
+        dismissToast(after: 6)
+    }
+
     func perform(_ action: Toast.Action) {
         switch action {
         case .undoClosing(let id): undoClosing(id)
+        case .allowPopups(let id):
+            tabs.first { $0.id == id }?.allowPopups()
+            withAnimation(Self.snappy) { toast = nil }
         }
     }
 
@@ -2421,10 +2432,13 @@ struct Toast: Equatable, Identifiable {
     enum Action: Equatable {
         /// Kapatılan sekmeleri geri getirir.
         case undoClosing(UUID)
+        /// Sekmedeki sitenin açılır pencerelerine izin verir.
+        case allowPopups(UUID)
 
         var title: String {
             switch self {
             case .undoClosing: "Undo"
+            case .allowPopups: "Always Allow"
             }
         }
     }

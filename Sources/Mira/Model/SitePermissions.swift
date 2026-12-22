@@ -63,6 +63,7 @@ final class SitePermissions: ObservableObject {
     private static let key = "mira.sitePermissions"
     private static let javascriptKey = "mira.site.javascriptBlocked"
     private static let blockerKey = "mira.site.blockerAllowed"
+    private static let popupsKey = "mira.site.popupsAllowed"
 
     /// site → cihaz → izin verildi mi
     @Published private(set) var decisions: [String: [String: Bool]]
@@ -70,6 +71,8 @@ final class SitePermissions: ObservableObject {
     @Published private(set) var javascriptBlocked: Set<String>
     /// Reklam engelleyicinin kapatıldığı siteler.
     @Published private(set) var blockerAllowed: Set<String>
+    /// Tıklama olmadan da pencere açabilen siteler.
+    @Published private(set) var popupsAllowed: Set<String>
 
     private init() {
         let defaults = UserDefaults.standard
@@ -82,6 +85,7 @@ final class SitePermissions: ObservableObject {
         decisions = merged.filter { !$0.value.isEmpty }
         javascriptBlocked = Set(defaults.stringArray(forKey: Self.javascriptKey) ?? [])
         blockerAllowed = Set(defaults.stringArray(forKey: Self.blockerKey) ?? [])
+        popupsAllowed = Set(defaults.stringArray(forKey: Self.popupsKey) ?? [])
     }
 
     /// Herhangi bir özel ayarı olan siteler.
@@ -89,6 +93,7 @@ final class SitePermissions: ObservableObject {
         Set(decisions.filter { !$0.value.isEmpty }.keys)
             .union(javascriptBlocked)
             .union(blockerAllowed)
+            .union(popupsAllowed)
             .union(SiteZoom.hosts)
             .sorted()
     }
@@ -106,6 +111,14 @@ final class SitePermissions: ObservableObject {
         guard !host.isEmpty else { return }
         if enabled { blockerAllowed.remove(Self.key(host)) } else { blockerAllowed.insert(Self.key(host)) }
         UserDefaults.standard.set(Array(blockerAllowed), forKey: Self.blockerKey)
+    }
+
+    func allowsPopups(for host: String) -> Bool { popupsAllowed.contains(Self.key(host)) }
+
+    func setPopups(_ allowed: Bool, for host: String) {
+        guard !host.isEmpty else { return }
+        if allowed { popupsAllowed.insert(Self.key(host)) } else { popupsAllowed.remove(Self.key(host)) }
+        UserDefaults.standard.set(Array(popupsAllowed), forKey: Self.popupsKey)
     }
 
     /// Cihaz için kayıtlı kararı siler; site bir dahaki sefere yeniden sorar.
@@ -148,6 +161,7 @@ final class SitePermissions: ObservableObject {
         save()
         setJavaScript(true, for: host)
         setBlocker(true, for: host)
+        setPopups(false, for: host)
         SiteZoom.set(1, for: host)
         objectWillChange.send()
     }
@@ -157,8 +171,10 @@ final class SitePermissions: ObservableObject {
         save()
         javascriptBlocked = []
         blockerAllowed = []
+        popupsAllowed = []
         UserDefaults.standard.removeObject(forKey: Self.javascriptKey)
         UserDefaults.standard.removeObject(forKey: Self.blockerKey)
+        UserDefaults.standard.removeObject(forKey: Self.popupsKey)
         SiteZoom.removeAll()
         objectWillChange.send()
     }

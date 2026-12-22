@@ -40,6 +40,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var recentDialogs: [Date] = []
     private var lastExternalPrompt = Date.distantPast
     private var dialogsSuppressed = false
+    /// Bu sayfanın tıklama olmadan açmak istediği pencereler (adresi olmayanlar nil).
+    @Published private(set) var blockedPopups: [URL?] = []
+    private var announcedBlockedPopup = false
+    private var lastPopupAt = Date.distantPast
     @Published private(set) var cameraState: WKMediaCaptureState = .none
     @Published private(set) var microphoneState: WKMediaCaptureState = .none
     /// Kamera ya da mikrofon şu an bu sekmede açık mı (susturulmuş olsa bile)?
@@ -972,6 +976,8 @@ extension BrowserTab: WKNavigationDelegate {
         cancelPermissionRequest()
         dialogsSuppressed = false
         recentDialogs = []
+        announcedBlockedPopup = false
+        if !blockedPopups.isEmpty { blockedPopups = [] }
         applySiteZoom()
         reader = nil
         isReaderAvailable = false
@@ -1091,15 +1097,50 @@ extension BrowserTab: WKUIDelegate {
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
         if isPrerender { return nil }
+        // Boş adres sayfanın kendi dolduracağı penceredir. data: ve web'den gelen file: adreslerini WebKit zaten
+        // yüklemez; geride boş bir sekme kalmasın.
+        let target = navigationAction.request.url
+        let isBlank = target.map { $0.absoluteString.isEmpty || $0.scheme?.lowercased() == "about" } ?? true
+        let scheme = target?.scheme?.lowercased()
+        if scheme == "data" || (scheme == "file" && webView.url?.isFileURL != true) { return nil }
+        guard allowsPopup(navigationAction) else {
+            blockPopup(isBlank ? nil : target)
+            return nil
+        }
         // Gizli sayfanın açtığı pencereler normal sekmeye düşmesin: aynı gizli pencerede açılır;
         // about:blank (OAuth/yazdırma ara penceresi) mevcut sayfayı silmez.
         if isPrivate {
-            if let url = navigationAction.request.url, url.absoluteString.lowercased() != "about:blank", !url.absoluteString.isEmpty {
-                webView.load(navigationAction.request)
-            }
+            if !isBlank { webView.load(navigationAction.request) }
             return nil
         }
         return store?.openTab(url: nil, configuration: configuration, after: self).webView
+    }
+
+    /// Pencere yalnızca gerçek bir tıklama ya da tuşla açılır; betik bir tıklamayla birden çok pencere açamaz.
+    private func allowsPopup(_ action: WKNavigationAction) -> Bool {
+        if let host = webView.url?.host(), SitePermissions.shared.allowsPopups(for: host) { return true }
+        guard SiteIdentity.isUserInitiated(action) else { return false }
+        guard action.navigationType == .other else { return true }
+        defer { lastPopupAt = Date() }
+        return Date().timeIntervalSince(lastPopupAt) > 0.8
+    }
+
+    private func blockPopup(_ url: URL?) {
+        blockedPopups.append(url)
+        if blockedPopups.count > 50 { blockedPopups.removeFirst() }
+        // Bildirim sayfa başına bir kez çıkar; sonrakiler site panelinde sayılır.
+        guard !announcedBlockedPopup, store?.selectedID == id, let host = webView.url?.host() else { return }
+        announcedBlockedPopup = true
+        store?.showBlockedPopup(of: self, host: host)
+    }
+
+    /// Kullanıcı bu sitenin pencerelerine izin verdi: engellenen son pencere açılır, sonrakiler sorulmaz.
+    func allowPopups() {
+        guard let host = webView.url?.host() else { return }
+        if !isPrivate { SitePermissions.shared.setPopups(true, for: host) }
+        let url = blockedPopups.compactMap { $0 }.last
+        blockedPopups = []
+        if let url { store?.openTab(url: url, after: self) }
     }
 
     func webViewDidClose(_ webView: WKWebView) {
