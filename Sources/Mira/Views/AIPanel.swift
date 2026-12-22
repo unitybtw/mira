@@ -514,6 +514,12 @@ private struct MarkdownText: View {
 
     var body: some View {
         Text(Self.render(text))
+            // Yanıt sayfadaki yazıdan etkilenebilir: bağlantılar yalnızca web adresi olabilir ve Mira'da açılır.
+            .environment(\.openURL, OpenURLAction { url in
+                guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return .discarded }
+                AIAssistant.shared.store?.openTab(url: url)
+                return .handled
+            })
     }
 
     static func render(_ text: String) -> AttributedString {

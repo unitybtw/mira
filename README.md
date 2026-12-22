@@ -73,7 +73,7 @@
 
 ### Local AI (100% On-Device)
 - **Mira AI Chat (`⌘E`)** — Chat with the current page using **Apple Intelligence** (macOS 26+), **Ollama**, or **LM Studio**. Page content never leaves your Mac.
-- **Mira AI Agent (`⇧⌘E`)** — Let a local model navigate, search, click, type, scroll, and read pages with live step tracking. Requests confirmation before risky actions (purchase, send, delete, login) and never types into password or card fields.
+- **Mira AI Agent (`⇧⌘E`)** — Let a local model navigate, search, click, type, scroll, and read pages with live step tracking. Requests confirmation before risky actions (purchase, send, delete, login, or carrying information to a site you didn't mention) and never types into password or card fields.
 - **AI Tab Organizer (`⌥⌘E`)** — Groups today's open tabs into collapsible, Turkish/English-named topic clusters using only sanitized titles and hostnames (never query strings or private tabs). Includes one-click **Undo**, **AI Rename**, and a domain-based fallback when no AI model is running.
 
 ### Reading, Customization & Media
