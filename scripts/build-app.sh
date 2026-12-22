@@ -4,7 +4,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 CONFIG="${1:-debug}"
-swift build -c "$CONFIG"
+
+# SwiftPM ikili dosyaya SDK sürümü olarak en düşük macOS sürümünü (15.4) yazıyor. macOS da uygulamayı
+# "eski" sayıp Liquid Glass yerine eski görünümle çalıştırıyor. Gerçekte kullanılan SDK'yı yazarız.
+MIN_OS="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' Resources/Info.plist)"
+SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version)"
+swift build -c "$CONFIG" -Xlinker -platform_version -Xlinker macos -Xlinker "$MIN_OS" -Xlinker "$SDK_VERSION"
 BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
 
 APP="build/Mira.app"

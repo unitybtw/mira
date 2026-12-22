@@ -36,6 +36,9 @@ scripts/build-app.sh release          # should print "Hazır: build/Mira.app"
 scripts/build-app.sh debug --run      # build and launch
 ```
 
+Always check the look with `scripts/build-app.sh`, not a bare `swift build`: the script stamps the real SDK version into
+the binary. Without the stamp macOS runs the app in its pre-Liquid Glass compatibility look.
+
 Quit a running Mira gracefully before restarting it, so the session is saved:
 
 ```bash
