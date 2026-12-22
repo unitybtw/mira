@@ -146,7 +146,6 @@ per-site zoom, Liquid Glass look, light/dark themes, first-launch onboarding. De
 ## Known gaps / next ideas
 
 - No Developer ID signing, notarization or auto-updates (Sparkle).
-- The sidebar doesn't auto-scroll while dragging a tab in a long list.
 - The automated test suite is small.
 
 ## How to work with me

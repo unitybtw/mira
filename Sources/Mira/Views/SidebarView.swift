@@ -513,6 +513,7 @@ private struct SpaceTabsView: View {
                 }
             }
             .padding(.bottom, 12)
+            .background(SidebarAutoScroll())
         }
         .scrollIndicators(.never)
     }

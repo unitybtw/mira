@@ -168,7 +168,6 @@ Important technical notes:
 
 - [ ] Developer ID signing & notarization
 - [ ] Auto-updates via Sparkle
-- [ ] Auto-scroll sidebar while dragging tabs in long lists
 - [ ] Expanded automated test suite
 
 ## License
