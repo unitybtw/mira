@@ -84,7 +84,7 @@ struct ShortcutsSheet: View {
         let text = query.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return Self.groups }
         return Self.groups.compactMap { group in
-            let items = group.items.filter { $0.title.localizedCaseInsensitiveContains(text) || $0.keys.contains(text) }
+            let items = group.items.filter { $0.title.localizedCaseInsensitiveContains(text) || $0.keys.localizedCaseInsensitiveContains(text) }
             return items.isEmpty ? nil : Group(title: group.title, icon: group.icon, items: items)
         }
     }

@@ -66,6 +66,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct BrowserCommands: Commands {
     @ObservedObject var store: BrowserStore
 
+    private var activeTab: BrowserTab? {
+        MiniWindows.shared.keyTab ?? store.selectedTab
+    }
+
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Tab") { store.showPalette(editCurrentTab: false) }
@@ -80,9 +84,9 @@ struct BrowserCommands: Commands {
         }
 
         CommandGroup(replacing: .printItem) {
-            Button("Print…") { (MiniWindows.shared.keyTab ?? store.selectedTab)?.printPage() }
+            Button("Print…") { activeTab?.printPage() }
                 .keyboardShortcut("p")
-                .disabled(store.selectedTab == nil)
+                .disabled(activeTab == nil)
         }
 
         CommandGroup(replacing: .help) {
@@ -95,11 +99,11 @@ struct BrowserCommands: Commands {
             Button("Library") { store.toggleLibrary() }
                 .keyboardShortcut("l", modifiers: [.command, .shift])
             Divider()
-            Button("Zoom In") { store.selectedTab?.zoom(by: 0.1) }
+            Button("Zoom In") { activeTab?.zoom(by: 0.1) }
                 .keyboardShortcut("=")
-            Button("Zoom Out") { store.selectedTab?.zoom(by: -0.1) }
+            Button("Zoom Out") { activeTab?.zoom(by: -0.1) }
                 .keyboardShortcut("-")
-            Button("Actual Size") { store.selectedTab?.resetZoom() }
+            Button("Actual Size") { activeTab?.resetZoom() }
                 .keyboardShortcut("0")
             Divider()
         }
@@ -141,14 +145,14 @@ struct BrowserCommands: Commands {
                 .keyboardShortcut("-", modifiers: [.control, .shift])
                 .disabled(store.split == nil)
             Button("Mute / Unmute") {
-                if let tab = store.selectedTab { tab.setMuted(!tab.isMuted) }
+                if let tab = activeTab { tab.setMuted(!tab.isMuted) }
             }
             .keyboardShortcut("m", modifiers: [.command, .shift])
-            Button("Reload") { store.selectedTab?.reload() }
+            Button("Reload") { activeTab?.reload() }
                 .keyboardShortcut("r")
-            Button("Back") { store.selectedTab?.goBack() }
+            Button("Back") { activeTab?.goBack() }
                 .keyboardShortcut("[")
-            Button("Forward") { store.selectedTab?.goForward() }
+            Button("Forward") { activeTab?.goForward() }
                 .keyboardShortcut("]")
             Divider()
             Button("Pin / Unpin") {
@@ -159,9 +163,9 @@ struct BrowserCommands: Commands {
                 if let tab = store.selectedTab { store.toggleFavorite(tab) }
             }
             .keyboardShortcut("d", modifiers: [.command, .shift])
-            Button("Add / Remove Bookmark") { store.toggleBookmark(MiniWindows.shared.keyTab ?? store.selectedTab) }
+            Button("Add / Remove Bookmark") { store.toggleBookmark(activeTab) }
                 .keyboardShortcut("d", modifiers: [.command, .option])
-                .disabled(store.selectedTab?.displayURL == nil)
+                .disabled(activeTab?.displayURL == nil)
             Button("Passwords…") { PasswordAutofill.openSettings() }
                 .keyboardShortcut("k", modifiers: [.command, .option])
             Button("Notes and Web Panels") { WebPanels.shared.toggle() }
@@ -175,9 +179,9 @@ struct BrowserCommands: Commands {
             Button("Tidy Tabs with AI") { TabOrganizer.shared.organize(in: store) }
                 .keyboardShortcut("e", modifiers: [.command, .option])
                 .disabled(store.todayTabs.count < 2)
-            Button("Translate Page / Show Original") { store.toggleTranslation(MiniWindows.shared.keyTab ?? store.selectedTab) }
+            Button("Translate Page / Show Original") { store.toggleTranslation(activeTab) }
                 .keyboardShortcut("t", modifiers: [.command, .option])
-                .disabled(store.selectedTab?.displayURL == nil)
+                .disabled(activeTab?.displayURL == nil)
             Button("Reader Mode") { store.toggleReader(store.selectedTab) }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
                 .disabled(store.selectedTab?.displayURL == nil)
@@ -196,13 +200,13 @@ struct BrowserCommands: Commands {
             Button("Share and QR Code…") { store.share(store.selectedTab) }
                 .keyboardShortcut("u", modifiers: [.command, .shift])
                 .disabled(store.selectedTab?.displayURL == nil)
-            Button("Take Screenshot") { store.captureScreenshot(of: MiniWindows.shared.keyTab ?? store.selectedTab) }
+            Button("Take Screenshot") { store.captureScreenshot(of: activeTab) }
                 .keyboardShortcut("2", modifiers: [.command, .shift])
-                .disabled(store.selectedTab?.displayURL == nil)
-            Button("Web Inspector") { store.openWebInspector(for: MiniWindows.shared.keyTab ?? store.selectedTab) }
+                .disabled(activeTab?.displayURL == nil)
+            Button("Web Inspector") { store.openWebInspector(for: activeTab) }
                 .keyboardShortcut("i", modifiers: [.command, .option])
-                .disabled(store.selectedTab == nil)
-            Button("History") { store.libraryPage = .history; if !store.isLibraryVisible { store.toggleLibrary() } }
+                .disabled(activeTab == nil)
+            Button("History") { store.showLibrary(.history) }
                 .keyboardShortcut("y")
             Button("Show Bookmarks") { store.showBookmarks() }
                 .keyboardShortcut("b", modifiers: [.command, .option])
@@ -210,15 +214,15 @@ struct BrowserCommands: Commands {
             Button("Close Duplicate Tabs") { store.closeDuplicateTabs() }
             Button("Clear Today's Tabs") { store.clearTodayTabs() }
                 .keyboardShortcut("k", modifiers: [.command, .shift])
-            Button("Copy Link") { store.copyLink(of: store.selectedTab) }
+            Button("Copy Link") { store.copyLink(of: activeTab) }
                 .keyboardShortcut("c", modifiers: [.command, .shift])
-            Button("Copy as Markdown Link") { store.copyMarkdownLink(of: store.selectedTab) }
+            Button("Copy as Markdown Link") { store.copyMarkdownLink(of: activeTab) }
                 .keyboardShortcut("c", modifiers: [.command, .shift, .option])
-                .disabled(store.selectedTab?.displayURL == nil)
-            Button("Add to Reading List") { store.addToReadingList(store.selectedTab) }
+                .disabled(activeTab?.displayURL == nil)
+            Button("Add to Reading List") { store.addToReadingList(activeTab) }
                 .keyboardShortcut("l", modifiers: [.command, .option])
-                .disabled(store.selectedTab?.displayURL == nil)
-            Button("Reading List") { store.libraryPage = .readingList; if !store.isLibraryVisible { store.toggleLibrary() } }
+                .disabled(activeTab?.displayURL == nil)
+            Button("Reading List") { store.showLibrary(.readingList) }
             Button("Go to Pinned URL") {
                 if let tab = store.selectedTab, tab.isAwayFromPinnedURL { tab.returnToPinnedURL() }
             }

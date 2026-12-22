@@ -133,9 +133,8 @@ struct SpaceTheme: Identifiable, Equatable {
     /// "custom:RRGGBB": kullanıcının seçtiği renkten iki tonlu bir degrade üretilir.
     static func customID(for color: Color) -> String {
         let rgb = NSColor(color).usingColorSpace(.sRGB) ?? .gray
-        let value = (Int((rgb.redComponent * 255).rounded()) << 16)
-            | (Int((rgb.greenComponent * 255).rounded()) << 8)
-            | Int((rgb.blueComponent * 255).rounded())
+        let clamp = { (v: CGFloat) -> Int in Int((min(1, max(0, v)) * 255).rounded()) }
+        let value = (clamp(rgb.redComponent) << 16) | (clamp(rgb.greenComponent) << 8) | clamp(rgb.blueComponent)
         return "custom:" + String(format: "%06X", value)
     }
 

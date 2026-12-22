@@ -14,6 +14,10 @@ final class BrowserStore: ObservableObject {
     @Published var selectedID: UUID? {
         didSet {
             selectedTab?.loadIfNeeded()
+            if let activeSplit {
+                activeSplit.leading.loadIfNeeded()
+                activeSplit.trailing.loadIfNeeded()
+            }
             selectedTab?.lastActive = Date()
             if oldValue != selectedID {
                 let previous = oldValue.flatMap { old in tabs.first { $0.id == old } }
@@ -22,10 +26,10 @@ final class BrowserStore: ObservableObject {
                 tabHover = nil
                 handlePictureInPicture(leaving: previous)
                 if let selectedTab { ExtensionManager.shared.didActivate(selectedTab, previous: previous) }
+                if boostTabID != nil { closeBoost() }
+                if isFindVisible, !(split?.contains(selectedID) ?? false) { closeFind(clearing: previous) }
             }
             if let selectedID { lastSelection[currentSpaceID] = selectedID }
-            if oldValue != selectedID, boostTabID != nil { closeBoost() }
-            if oldValue != selectedID, isFindVisible, !(split?.contains(selectedID) ?? false) { closeFind() }
         }
     }
     /// Yan yana açık iki sekme.
@@ -135,11 +139,13 @@ final class BrowserStore: ObservableObject {
             !$0.isFavorite && !$0.isPinned && $0.spaceID == currentSpaceID && !($0.groupID.map(groupIDs.contains) ?? false)
         }
     }
-    /// Seçili sekme bir bölünmüş görünümün parçasıysa o ikili.
+    /// Seçili sekme bir bölünmüş görünümün parçasıysa ve her iki bölme de mevcut alanda geçerliyse o ikili.
     var activeSplit: (leading: BrowserTab, trailing: BrowserTab)? {
         guard let split, split.contains(selectedID),
               let leading = tabs.first(where: { $0.id == split.leading }),
-              let trailing = tabs.first(where: { $0.id == split.trailing }) else { return nil }
+              let trailing = tabs.first(where: { $0.id == split.trailing }),
+              (leading.isFavorite || leading.spaceID == currentSpaceID),
+              (trailing.isFavorite || trailing.spaceID == currentSpaceID) else { return nil }
         return (leading, trailing)
     }
 
@@ -197,13 +203,14 @@ final class BrowserStore: ObservableObject {
         // Önizlemeden açılan yeni pencere görünsün diye önizleme kapanır.
         if select, peekTab != nil { closePeek() }
         withAnimation(Self.spring) {
-            if let anchor, !anchor.isFavorite, let index = tabs.firstIndex(where: { $0.id == anchor.id }) {
-                tab.isPinned = anchor.isPinned
+            if let anchor, !anchor.isFavorite, !anchor.isPinned, let index = tabs.firstIndex(where: { $0.id == anchor.id }) {
                 tab.spaceID = anchor.spaceID
-                if anchor.isPinned { tab.folderID = anchor.folderID } else { tab.groupID = anchor.groupID }
+                tab.groupID = anchor.groupID
                 tabs.insert(tab, at: index + 1)
             } else {
-                // Arc'taki gibi yeni sekme "bugün" listesinin en üstüne gelir.
+                // Sabit sekmelerden veya favorilerden açılan bağlantılar kalıcı sabit sekme olmaz;
+                // mevcut alanın "bugün" listesinin en üstünde normal sekme olarak açılır.
+                if let anchor, !anchor.isFavorite { tab.spaceID = anchor.spaceID }
                 tabs.insert(tab, at: 0)
             }
             if select { selectedID = tab.id }
@@ -337,6 +344,10 @@ final class BrowserStore: ObservableObject {
 
     func closeSelectedTab() {
         if MiniWindows.shared.closeKeyWindow() { return }
+        if let key = NSApp.keyWindow, key.identifier?.rawValue != "MiraMain" {
+            key.performClose(nil)
+            return
+        }
         if peekTab != nil { closePeek(); return }
         if let selectedTab { close(selectedTab) }
     }
@@ -1101,9 +1112,16 @@ final class BrowserStore: ObservableObject {
         if isLibraryVisible, !isSidebarVisible { toggleSidebar() }
     }
 
+    func showLibrary(_ page: LibraryView.Page) {
+        libraryPage = page
+        withAnimation(Self.spring) {
+            isLibraryVisible = true
+            isSidebarVisible = true
+        }
+    }
+
     func showBookmarks() {
-        libraryPage = .bookmarks
-        if !isLibraryVisible { toggleLibrary() }
+        showLibrary(.bookmarks)
     }
 
     // MARK: - Yer imleri
@@ -1122,10 +1140,11 @@ final class BrowserStore: ObservableObject {
     /// Chrome'daki "Paylaş / QR kodu": panel adres çubuğundan açılır.
     func share(_ tab: BrowserTab?) {
         guard tab?.displayURL != nil else { return }
-        if !isSidebarVisible { toggleSidebar() }
+        let wasHidden = !isSidebarVisible
+        if wasHidden { toggleSidebar() }
         Task { @MainActor in
             // Kenar çubuğu yeni açıldıysa panel animasyon bitince bağlanır.
-            if !isSharePresented { try? await Task.sleep(for: .milliseconds(isSidebarVisible ? 10 : 350)) }
+            if !isSharePresented { try? await Task.sleep(for: .milliseconds(wasHidden ? 350 : 10)) }
             isSharePresented.toggle()
         }
     }
@@ -1497,10 +1516,13 @@ final class BrowserStore: ObservableObject {
     /// Seçili sekmeyle verilen sekmeyi yan yana gösterir.
     func openSplit(with tab: BrowserTab) {
         guard let current = selectedTab, current.id != tab.id else { return }
+        current.loadIfNeeded()
+        tab.loadIfNeeded()
         withAnimation(Self.spring) {
             split = SplitPair(leading: current.id, trailing: tab.id)
             selectedID = tab.id
         }
+        scheduleSave()
     }
 
     /// Sürüklenen sekme web alanının üstündeyken hangi yarıya düşeceği (önizleme için).
@@ -1561,6 +1583,8 @@ final class BrowserStore: ObservableObject {
             split = pair
             selectedID = tab.id
         }
+        tabs.first { $0.id == pair.leading }?.loadIfNeeded()
+        tabs.first { $0.id == pair.trailing }?.loadIfNeeded()
         ensureDataStore(for: tab)
         scheduleSave()
     }
@@ -1595,6 +1619,8 @@ final class BrowserStore: ObservableObject {
 
     // MARK: - Sayfada bul
 
+    private var findTask: Task<Void, Never>?
+
     func showFind() {
         guard selectedTab != nil else { return }
         withAnimation(Self.snappy) { isFindVisible = true }
@@ -1602,21 +1628,26 @@ final class BrowserStore: ObservableObject {
         if !findText.isEmpty { find() }
     }
 
-    func closeFind() {
+    func closeFind(clearing target: BrowserTab? = nil) {
+        findTask?.cancel()
         withAnimation(Self.snappy) { isFindVisible = false }
         findNotFound = false
-        selectedTab?.clearFindSelection()
+        (target ?? selectedTab)?.clearFindSelection()
     }
 
     func find(backwards: Bool = false) {
+        findTask?.cancel()
         guard let tab = selectedTab, !findText.isEmpty else {
             findNotFound = false
+            selectedTab?.clearFindSelection()
             return
         }
         let text = findText
-        Task { [weak self] in
+        findTask = Task { @MainActor [weak self, weak tab] in
+            guard let tab else { return }
             let found = await tab.find(text, backwards: backwards)
-            self?.findNotFound = !found
+            guard !Task.isCancelled, let self, self.findText == text else { return }
+            self.findNotFound = !found
         }
     }
 
@@ -1675,7 +1706,8 @@ final class BrowserStore: ObservableObject {
                 guard let self else { return false }
                 if self.handleSwitcherKey(event) { return true }
                 if self.handleZoomKey(event) { return true }
-                guard event.keyCode == 53, self.peekTab != nil, !self.isPaletteVisible else { return false }
+                guard event.window?.identifier?.rawValue == "MiraMain",
+                      event.keyCode == 53, self.peekTab != nil, !self.isPaletteVisible else { return false }
                 self.closePeek()
                 return true
             }
@@ -1715,12 +1747,14 @@ final class BrowserStore: ObservableObject {
         switch key {
         case "+", "=": tab.zoom(by: 1)
         case "-" where !flags.contains(.shift): tab.zoom(by: -1)
+        case "0" where !flags.contains(.shift): tab.resetZoom()
         default: return false
         }
         return true
     }
 
     private func handleSwitcherKey(_ event: NSEvent) -> Bool {
+        guard event.window?.identifier?.rawValue == "MiraMain" else { return false }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if event.keyCode == 48, flags.contains(.control), MiniWindows.shared.keyTab == nil {
             advanceSwitcher(by: flags.contains(.shift) ? -1 : 1)
@@ -1761,9 +1795,11 @@ final class BrowserStore: ObservableObject {
 
     func commitSwitcher(at index: Int? = nil) {
         guard isSwitcherActive else { return }
-        let tab = switcherTabs[index ?? switcherIndex]
+        let targetIndex = index ?? switcherIndex
+        guard switcherTabs.indices.contains(targetIndex) else { closeSwitcher(); return }
+        let tab = switcherTabs[targetIndex]
         closeSwitcher()
-        if tab.id != selectedID { select(tab) }
+        if tabs.contains(where: { $0.id == tab.id }), tab.id != selectedID { select(tab) }
     }
 
     func cancelSwitcher() {
@@ -1791,7 +1827,8 @@ final class BrowserStore: ObservableObject {
     }
 
     private func handleSwipe(_ event: NSEvent) {
-        guard isSidebarVisible, spaces.count > 1, event.hasPreciseScrollingDeltas,
+        guard event.window?.identifier?.rawValue == "MiraMain",
+              isSidebarVisible, spaces.count > 1, event.hasPreciseScrollingDeltas,
               event.locationInWindow.x < sidebarWidth + Theme.panelInset else { return }
         switch event.phase {
         case .began:
@@ -1922,7 +1959,9 @@ final class BrowserStore: ObservableObject {
         }
         pruneEmptyGroups()
         if let saved = session.split, tabs.indices.contains(saved.leading), tabs.indices.contains(saved.trailing),
-           saved.leading != saved.trailing, tabs[saved.leading].spaceID == tabs[saved.trailing].spaceID {
+           saved.leading != saved.trailing,
+           (tabs[saved.leading].spaceID == tabs[saved.trailing].spaceID
+               || tabs[saved.leading].isFavorite || tabs[saved.trailing].isFavorite) {
             split = SplitPair(leading: tabs[saved.leading].id, trailing: tabs[saved.trailing].id,
                               ratio: min(0.8, max(0.2, CGFloat(saved.ratio))))
         }

@@ -532,11 +532,13 @@ private struct BookmarkRow: View {
     private var isEditing: Bool { editingID == bookmark.id.uuidString }
 
     var body: some View {
-        LibraryRow(title: bookmark.displayTitle, subtitle: subtitle) {
+        LibraryRow(title: isEditing ? "" : bookmark.displayTitle, subtitle: isEditing ? "" : subtitle) {
             AsyncFavicon(url: bookmark.url)
         } trailing: {
-            SmallButton(systemName: "xmark", help: "Delete bookmark") {
-                withAnimation(BrowserStore.snappy) { bookmarks.remove(bookmark) }
+            if !isEditing {
+                SmallButton(systemName: "xmark", help: "Delete bookmark") {
+                    withAnimation(BrowserStore.snappy) { bookmarks.remove(bookmark) }
+                }
             }
         }
         .overlay(alignment: .leading) {

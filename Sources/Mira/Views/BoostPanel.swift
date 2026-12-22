@@ -116,15 +116,22 @@ struct BoostPanel: View {
                         .font(.system(size: 11))
                 }
             }
-            ColorPad(hue: boost.hue, tint: boost.tint)
-                .frame(height: 118)
+            ColorPad(hue: current.hue, tint: current.tint) { newHue, newTint in
+                var next = boost.wrappedValue
+                next.hue = newHue
+                next.tint = newTint
+                boost.wrappedValue = next
+            }
+            .frame(height: 118)
             HStack(spacing: 0) {
                 ForEach(Self.presets, id: \.self) { hue in
                     let isOn = current.hasColor && abs(current.hue - hue) < 4
                     Button {
                         withAnimation(.snappy) {
-                            boost.wrappedValue.hue = hue
-                            if !current.hasColor { boost.wrappedValue.tint = 0.55 }
+                            var next = boost.wrappedValue
+                            next.hue = hue
+                            if !next.hasColor { next.tint = 0.55 }
+                            boost.wrappedValue = next
                         }
                     } label: {
                         Circle()
@@ -261,7 +268,7 @@ struct BoostPanel: View {
             if showsCode {
                 ZStack(alignment: .topLeading) {
                     if boost.wrappedValue.css.isEmpty {
-                        Text(".kenar-cubugu { display: none }")
+                        Text(".sidebar { display: none }")
                             .font(.system(size: 11, design: .monospaced))
                             .foregroundStyle(.tertiary)
                             .padding(.horizontal, 9)
@@ -306,8 +313,9 @@ private struct SectionTitle<Trailing: View>: View {
 
 /// Arc'taki renk plakası: yatayda ton, dikeyde yoğunluk. Tutamağı sürükleyerek seçilir.
 private struct ColorPad: View {
-    @Binding var hue: Double
-    @Binding var tint: Double
+    let hue: Double
+    let tint: Double
+    let onChange: (Double, Double) -> Void
     @ViewState private var isDragging = false
 
     var body: some View {
@@ -346,8 +354,9 @@ private struct ColorPad: View {
                 DragGesture(minimumDistance: 0)
                     .onChanged { drag in
                         if !isDragging { withAnimation(.snappy(duration: 0.15)) { isDragging = true } }
-                        hue = (min(max(drag.location.x / max(size.width, 1), 0), 1) * 360).rounded()
-                        tint = max(0.08, min(1, 1 - drag.location.y / max(size.height, 1)))
+                        let nextHue = (min(max(drag.location.x / max(size.width, 1), 0), 1) * 360).rounded()
+                        let nextTint = max(0.08, min(1, 1 - drag.location.y / max(size.height, 1)))
+                        onChange(nextHue, nextTint)
                     }
                     .onEnded { _ in withAnimation(.snappy(duration: 0.2)) { isDragging = false } }
             )

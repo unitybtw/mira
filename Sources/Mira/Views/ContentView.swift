@@ -171,7 +171,13 @@ struct ContentView: View {
                 .modifier(SidebarGlassPanel(theme: store.theme, isFloating: true))
                 .padding(Theme.floatingInset)
                 .onHover { hovering in
-                    if !hovering { withAnimation(BrowserStore.spring) { isPeekingSidebar = false } }
+                    guard !hovering else { return }
+                    // Popover, bağlam menüsü, sekme sürükleme ya da yeniden adlandırma açıkken kenar çubuğu kapanmasın.
+                    let hasChildPopover = NSApp.windows.first(where: { $0.identifier?.rawValue == "MiraMain" })?
+                        .childWindows?.contains(where: { $0.isVisible }) ?? false
+                    guard !hasChildPopover, !store.isSharePresented, !SidebarDrag.shared.isActive,
+                          store.renamingID == nil, store.spaceDraft == nil else { return }
+                    withAnimation(BrowserStore.spring) { isPeekingSidebar = false }
                 }
                 .transition(.move(edge: .leading).combined(with: .opacity))
                 .zIndex(5)

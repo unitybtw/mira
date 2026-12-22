@@ -284,10 +284,8 @@ struct CommandPalette: View {
                           icon: "key.fill", hint: "⌥⌘K"))
         items.append(Item(id: "shortcuts", kind: .action { store.toggleShortcuts() },
                           title: "Keyboard Shortcuts", icon: "command", hint: "⌘/"))
-        items.append(Item(id: "reading-list", kind: .action {
-            store.libraryPage = .readingList
-            if !store.isLibraryVisible { store.toggleLibrary() }
-        }, title: "Show Reading List", icon: "eyeglasses"))
+        items.append(Item(id: "reading-list", kind: .action { store.showLibrary(.readingList) },
+                          title: "Show Reading List", icon: "eyeglasses"))
         let duplicates = store.duplicateTabs.count
         if duplicates > 0 {
             items.append(Item(id: "close-duplicates", kind: .action { store.closeDuplicateTabs() },
@@ -339,7 +337,7 @@ struct CommandPalette: View {
         }
         items.append(Item(id: "private", kind: .action { MiniWindows.shared.openPrivate(store: store) },
                           title: "New Private Window", icon: "eyeglasses", hint: "⇧⌘N"))
-        items.append(Item(id: "history", kind: .action { store.libraryPage = .history; if !store.isLibraryVisible { store.toggleLibrary() } },
+        items.append(Item(id: "history", kind: .action { store.showLibrary(.history) },
                           title: "Show History", icon: "clock", hint: "⌘Y"))
         items.append(Item(id: "bookmarks", kind: .action { store.showBookmarks() },
                           title: "Show Bookmarks", icon: "book", hint: "⌥⌘B"))

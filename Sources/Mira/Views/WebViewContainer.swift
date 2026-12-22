@@ -105,6 +105,13 @@ private struct WebViewRepresentable: NSViewRepresentable {
     let isOwnedByPiP: Bool
     let isReturningFromPiP: Bool
 
+    final class Coordinator {
+        weak var lastWebView: WKWebView?
+        var lastShouldFocus = false
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
     func makeNSView(context: Context) -> NSView {
         let container = NSView()
         container.wantsLayer = true
@@ -113,12 +120,15 @@ private struct WebViewRepresentable: NSViewRepresentable {
         container.layer?.masksToBounds = true
         if !isOwnedByPiP {
             attach(webView, to: container)
+            if !isReturningFromPiP, webView.alphaValue < 1 { webView.alphaValue = 1 }
+            context.coordinator.lastWebView = webView
         }
         return container
     }
 
     func updateNSView(_ container: NSView, context: Context) {
         guard !isOwnedByPiP else { return }
+        let didAttach = webView.superview !== container || context.coordinator.lastWebView !== webView
         if webView.superview !== container {
             container.subviews.forEach { $0.removeFromSuperview() }
             attach(webView, to: container)
@@ -126,10 +136,18 @@ private struct WebViewRepresentable: NSViewRepresentable {
                 webView.alphaValue = 1
             }
         }
-        guard shouldFocus else { return }
+        let becameFocusable = shouldFocus && !context.coordinator.lastShouldFocus
+        context.coordinator.lastWebView = webView
+        context.coordinator.lastShouldFocus = shouldFocus
+
+        guard shouldFocus, (didAttach || becameFocusable) else { return }
         Task { @MainActor in
             guard let window = webView.window else { return }
-            if let responder = window.firstResponder as? NSView, responder.isDescendant(of: webView) { return }
+            if let responder = window.firstResponder as? NSView {
+                if responder.isDescendant(of: webView) { return }
+                // Kenar çubuğu, AI paneli, adres çubuğu ya da metin kutusunda yazılırken odağı çalma.
+                if responder is NSTextView || responder is NSTextField { return }
+            }
             window.makeFirstResponder(webView)
         }
     }

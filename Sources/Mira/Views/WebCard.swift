@@ -185,12 +185,15 @@ private struct WebPane: View {
     let isFocused: Bool
     @EnvironmentObject private var store: BrowserStore
     @ObservedObject private var assistant = AIPresence.shared
+    @ObservedObject private var preferences = Preferences.shared
 
     var body: some View {
         WebViewContainer(
             tab: tab,
             theme: store.theme,
-            shouldFocus: isFocused && !store.isPaletteVisible && !store.isFindVisible && store.peekTab == nil
+            shouldFocus: isFocused && !store.isPaletteVisible && !store.isFindVisible
+                && !store.isShortcutsVisible && store.peekTab == nil
+                && store.renamingID == nil && store.spaceDraft == nil && preferences.hasOnboarded
         )
         .overlay(alignment: .top) {
             if let request = tab.permissionRequest {
@@ -203,7 +206,8 @@ private struct WebPane: View {
         }
         .animation(.spring(response: 0.38, dampingFraction: 0.82), value: tab.permissionRequest)
         .overlay(alignment: .topTrailing) {
-            if let pending = tab.pendingPassword, tab.permissionRequest == nil {
+            if let pending = tab.pendingPassword, tab.permissionRequest == nil,
+               store.boostTabID != tab.id, !(isFocused && store.isFindVisible) {
                 SavePasswordPrompt(tab: tab, pending: pending)
                     .id(pending.id)
                     .padding(.top, 14)
@@ -224,7 +228,8 @@ private struct WebPane: View {
         .overlay(alignment: .topTrailing) {
             if store.boostTabID == tab.id {
                 BoostPanel(tab: tab)
-                    .padding(12)
+                    .padding(.top, isFocused && store.isFindVisible ? 56 : 12)
+                    .padding([.horizontal, .bottom], 12)
                     .transition(.asymmetric(insertion: .opacity, removal: .opacity.combined(with: .scale(scale: 0.94, anchor: .topTrailing))))
             }
         }
@@ -268,7 +273,7 @@ private struct CardChrome: ViewModifier {
             // uygulanırsa macOS onu sayfanın her karesinde yeniden hesaplar ve animasyonlu sayfalar yavaşlar.
             .background {
                 shape
-                    .fill(.white)
+                    .fill(store.colorScheme == .dark ? Color(white: 0.1) : .white)
                     .shadow(color: .black.opacity(0.1), radius: 6, y: 2)
             }
     }
@@ -307,6 +312,7 @@ struct FindBar: View {
             FindButton(systemName: "chevron.up", help: "Previous (⇧⌘G)") { store.find(backwards: true) }
             FindButton(systemName: "chevron.down", help: "Next (⌘G)") { store.find() }
             FindButton(systemName: "xmark", help: "Close (Esc)") { store.closeFind() }
+                .keyboardShortcut(.cancelAction)
         }
         .padding(.leading, 14)
         .padding(.trailing, 6)

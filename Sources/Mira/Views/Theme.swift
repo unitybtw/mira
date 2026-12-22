@@ -146,13 +146,14 @@ struct GlassActionButton: View {
                     .controlSize(.large)
             }
         } else {
+            let accent = tint ?? (role == .destructive ? .red : .accentColor)
             Button(role: role, action: action) {
                 label
-                    .foregroundStyle(prominent ? Color.white : Color.primary)
+                    .foregroundStyle(prominent ? Color.white : (role == .destructive ? Color.red : Color.primary))
                     .padding(.horizontal, 12)
                     .frame(height: 30)
                     .background(
-                        Capsule().fill(prominent ? AnyShapeStyle((tint ?? .accentColor).gradient) : AnyShapeStyle(Color.primary.opacity(0.08)))
+                        Capsule().fill(prominent ? AnyShapeStyle(accent.gradient) : AnyShapeStyle(Color.primary.opacity(0.08)))
                     )
                     .contentShape(Capsule())
             }
@@ -199,77 +200,93 @@ struct WindowAccessor: NSViewRepresentable {
     let trafficLightsVisible: Bool
     let onTitlebarChange: (TitlebarMetrics) -> Void
 
+    @MainActor
+    final class Coordinator {
+        var trafficLightsVisible = true
+        var onTitlebarChange: (TitlebarMetrics) -> Void = { _ in }
+        nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
+        private weak var observedWindow: NSWindow?
+
+        deinit {
+            observers.forEach(NotificationCenter.default.removeObserver)
+        }
+
+        @MainActor
+        func configure(_ window: NSWindow?) {
+            guard let window else { return }
+            if window.identifier?.rawValue != "MiraMain" {
+                window.identifier = NSUserInterfaceItemIdentifier("MiraMain")
+                window.animationBehavior = .documentWindow
+            }
+            if observedWindow !== window {
+                observers.forEach(NotificationCenter.default.removeObserver)
+                observers.removeAll()
+                observedWindow = window
+                let center = NotificationCenter.default
+                observers.append(center.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main) { [weak self, weak window] _ in
+                    MainActor.assumeIsolated {
+                        window?.toolbar = nil
+                        self?.onTitlebarChange(TitlebarMetrics(centerY: 18, trailing: 0, isFullScreen: true))
+                    }
+                })
+                observers.append(center.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self, weak window] _ in
+                    MainActor.assumeIsolated { self?.configure(window) }
+                })
+            }
+            let isFullScreen = window.styleMask.contains(.fullScreen)
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+            window.isMovableByWindowBackground = false
+            if Theme.usesGlass, window.toolbar == nil, !isFullScreen {
+                let toolbar = NSToolbar(identifier: "MiraWindow")
+                toolbar.displayMode = .iconOnly
+                window.toolbar = toolbar
+                window.toolbarStyle = .unified
+            }
+            let alpha: CGFloat = trafficLightsVisible ? 1 : 0
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.2
+                for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+                    window.standardWindowButton(kind)?.animator().alphaValue = alpha
+                }
+            }
+            reportTitlebar(of: window)
+        }
+
+        @MainActor
+        private func reportTitlebar(of window: NSWindow) {
+            if window.styleMask.contains(.fullScreen) {
+                let metrics = TitlebarMetrics(centerY: 18, trailing: 0, isFullScreen: true)
+                Task { @MainActor in onTitlebarChange(metrics) }
+                return
+            }
+            guard let close = window.standardWindowButton(.closeButton),
+                  let zoom = window.standardWindowButton(.zoomButton),
+                  let content = window.contentView else { return }
+            let closeFrame = close.convert(close.bounds, to: content)
+            let zoomFrame = zoom.convert(zoom.bounds, to: content)
+            let centerY = content.isFlipped ? closeFrame.midY : content.bounds.height - closeFrame.midY
+            let metrics = TitlebarMetrics(centerY: centerY.rounded(), trailing: zoomFrame.maxX.rounded())
+            Task { @MainActor in onTitlebarChange(metrics) }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
     func makeNSView(context: Context) -> NSView {
         let view = WindowObservingView()
-        // Pencere ekrana gelmeden önce kurulur: trafik ışıkları ve kenar boşlukları ilk karede yerinde olur.
-        view.onWindow = { window in configure(window) }
+        let coordinator = context.coordinator
+        coordinator.trafficLightsVisible = trafficLightsVisible
+        coordinator.onTitlebarChange = onTitlebarChange
+        view.onWindow = { window in coordinator.configure(window) }
         return view
     }
 
     func updateNSView(_ view: NSView, context: Context) {
-        configure(view.window)
-    }
-
-    private func configure(_ window: NSWindow?) {
-        guard let window else { return }
-        if window.identifier?.rawValue != "MiraMain" {
-            window.identifier = NSUserInterfaceItemIdentifier("MiraMain")
-            // macOS'un belge penceresi açılış animasyonu (hafif büyüyerek belirme).
-            window.animationBehavior = .documentWindow
-            observeFullScreen(of: window)
-        }
-        let isFullScreen = window.styleMask.contains(.fullScreen)
-        window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
-        window.isMovableByWindowBackground = false
-        // macOS 26: boş "unified" araç çubuğu trafik ışıklarını cam panelin içine indirir (Finder gibi).
-        if Theme.usesGlass, window.toolbar == nil, !isFullScreen {
-            let toolbar = NSToolbar(identifier: "MiraWindow")
-            toolbar.displayMode = .iconOnly
-            window.toolbar = toolbar
-            window.toolbarStyle = .unified
-        }
-        let alpha: CGFloat = trafficLightsVisible ? 1 : 0
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.2
-            for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-                window.standardWindowButton(kind)?.animator().alphaValue = alpha
-            }
-        }
-        reportTitlebar(of: window)
-    }
-
-    /// Tam ekranda araç çubuğu sayfanın üstünde opak bir şerit olarak kalıyor ve sayfanın
-    /// üst kısmını örtüyordu. Tam ekranda kaldırılır; başlık çubuğu yalnızca fare en üste gelince belirir.
-    private func observeFullScreen(of window: NSWindow) {
-        let center = NotificationCenter.default
-        center.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main) { _ in
-            MainActor.assumeIsolated {
-                window.toolbar = nil
-                onTitlebarChange(TitlebarMetrics(centerY: 18, trailing: 0, isFullScreen: true))
-            }
-        }
-        center.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { _ in
-            MainActor.assumeIsolated { configure(window) }
-        }
-    }
-
-    /// Trafik ışıklarının gerçek konumunu ölçer; macOS sürümüne göre değişebiliyor.
-    private func reportTitlebar(of window: NSWindow) {
-        if window.styleMask.contains(.fullScreen) {
-            // Tam ekranda trafik ışıkları gizli: üst satır pencerenin sol üstüne yaslanır.
-            let metrics = TitlebarMetrics(centerY: 18, trailing: 0, isFullScreen: true)
-            Task { @MainActor in onTitlebarChange(metrics) }
-            return
-        }
-        guard let close = window.standardWindowButton(.closeButton),
-              let zoom = window.standardWindowButton(.zoomButton),
-              let content = window.contentView else { return }
-        let closeFrame = close.convert(close.bounds, to: content)
-        let zoomFrame = zoom.convert(zoom.bounds, to: content)
-        let centerY = content.isFlipped ? closeFrame.midY : content.bounds.height - closeFrame.midY
-        let metrics = TitlebarMetrics(centerY: centerY.rounded(), trailing: zoomFrame.maxX.rounded())
-        Task { @MainActor in onTitlebarChange(metrics) }
+        let coordinator = context.coordinator
+        coordinator.trafficLightsVisible = trafficLightsVisible
+        coordinator.onTitlebarChange = onTitlebarChange
+        coordinator.configure(view.window)
     }
 }
 
