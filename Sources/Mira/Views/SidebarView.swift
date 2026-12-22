@@ -1324,64 +1324,62 @@ struct SpaceContextMenu: View {
 private struct SpaceSwitcher: View {
     @EnvironmentObject private var store: BrowserStore
     @ObservedObject private var presence = AIPresence.shared
-    @ObservedObject private var panels = WebPanels.shared
     @Namespace private var indicator
     @ViewState private var isHovered = false
     @ViewState private var hoverTask: Task<Void, Never>?
 
-    /// Arc'taki gibi sade: Mira AI ve panel düğmeleri yalnızca fare alt çubuktayken
-    /// ya da açık/çalışır durumdayken görünür.
+    /// Kenarlardaki düğmelerin (28) ve aralarındaki boşlukların tuttuğu yer. Mira düğmesinin yeri görünmese de ayrılıdır.
+    private static let reserved: CGFloat = 28 * 3 + 2 + 8 * 2
+    /// Alt çubuğun yan boşlukları (SidebarView'da 10 + 10).
+    private static let margins: CGFloat = 20
+
+    /// Mira yalnızca fare alt çubuktayken ya da açık/çalışır durumdayken görünür. Kendi sabit yerinde belirip
+    /// kaybolur; satıra eklenip çıkarılsaydı alan simgelerini itiyor, onları bir anda noktaya çeviriyordu.
     private var showsAI: Bool { isHovered || presence.isVisible || presence.isWorking }
-    private var showsPanel: Bool { isHovered || panels.isVisible }
 
     var body: some View {
-        HStack(spacing: 0) {
-            Spacer(minLength: 0)
-            // Arc'taki gibi az sayıda alan simgeleriyle, çoksa noktalarla gösterilir.
-            let showsIcons = store.spaces.count * 28 <= Int(store.sidebarWidth) - 130
-            ForEach(store.spaces) { space in
-                let isCurrent = space.id == store.currentSpaceID && store.spaceDraft == nil
-                Group {
-                    if showsIcons {
-                        SpaceIconTab(space: space, isCurrent: isCurrent, indicator: indicator)
-                    } else {
-                        SpaceDot(space: space, isCurrent: isCurrent, indicator: indicator)
-                    }
-                }
-                .transition(.scale.combined(with: .opacity))
-            }
-            if store.spaceDraft != nil {
-                Circle()
-                    .fill(store.theme.foreground)
-                    .frame(width: 7, height: 7)
-                    .matchedGeometryEffect(id: "space", in: indicator)
-                    .frame(width: 18, height: 24)
-                    .transition(.scale.combined(with: .opacity))
-            }
-            Spacer(minLength: 0)
-        }
-        .overlay(alignment: .leading) {
+        let count = CGFloat(store.spaces.count + (store.spaceDraft == nil ? 0 : 1))
+        let available = store.sidebarWidth - Self.margins - Self.reserved
+        // Arc'taki gibi alanlar sığarsa simge, değilse nokta. Karar yalnızca genişliğe ve alan sayısına bağlıdır.
+        let showsIcons = count * 28 <= available
+        let dotWidth = min(18, available / max(1, count))
+
+        CenteredBar {
             HStack(spacing: 2) {
                 LibraryButton()
-                if showsAI {
-                    AISidebarButton()
-                        .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.6)).combined(with: .offset(x: -10)),
-                                                removal: .opacity.combined(with: .scale(scale: 0.8))))
+                AISidebarButton()
+                    .opacity(showsAI ? 1 : 0)
+                    .scaleEffect(showsAI ? 1 : 0.8)
+                    .animation(.spring(response: 0.28, dampingFraction: 0.85), value: showsAI)
+            }
+
+            HStack(spacing: 0) {
+                ForEach(store.spaces) { space in
+                    let isCurrent = space.id == store.currentSpaceID && store.spaceDraft == nil
+                    Group {
+                        if showsIcons {
+                            SpaceIconTab(space: space, isCurrent: isCurrent, indicator: indicator)
+                        } else {
+                            SpaceDot(space: space, isCurrent: isCurrent, width: dotWidth, indicator: indicator)
+                        }
+                    }
+                    .transition(.scale.combined(with: .opacity))
                 }
-                if showsPanel {
-                    SidePanelButton()
-                        .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.6)).combined(with: .offset(x: -10))
-                                                    .animation(.spring(response: 0.34, dampingFraction: 0.78).delay(0.04)),
-                                                removal: .opacity.combined(with: .scale(scale: 0.8))))
+                if store.spaceDraft != nil {
+                    Circle()
+                        .fill(store.theme.foreground)
+                        .frame(width: 7, height: 7)
+                        .matchedGeometryEffect(id: "space", in: indicator)
+                        .frame(width: showsIcons ? 28 : dotWidth, height: 24)
+                        .transition(.scale.combined(with: .opacity))
                 }
             }
-            .animation(.spring(response: 0.34, dampingFraction: 0.78), value: showsAI)
-            .animation(.spring(response: 0.34, dampingFraction: 0.78), value: showsPanel)
+
+            NewItemMenu()
         }
-        .overlay(alignment: .trailing) { NewItemMenu() }
         .contentShape(Rectangle())
         .onHover { hovering in
-            // Çıkışta kısa bir gecikme: düğmeler fare kenardan geçerken titremesin.
+            // Çıkışta kısa bir gecikme: düğme fare kenardan geçerken titremesin.
             hoverTask?.cancel()
             if hovering {
                 isHovered = true
@@ -1393,6 +1391,29 @@ private struct SpaceSwitcher: View {
                 }
             }
         }
+    }
+}
+
+/// Sol, orta ve sağ parça. Orta parça satırın tam ortasında durur; sığmazsa yan parçalara değmeyecek kadar kayar.
+/// Spacer'lı düzende orta parçanın yeri yan parçaların genişliğine bağlıydı.
+private struct CenteredBar: Layout {
+    private static let gap: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let natural = sizes.reduce(0) { $0 + $1.width } + Self.gap * 2
+        return CGSize(width: proposal.width ?? natural, height: sizes.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 3 else { return }
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let first = bounds.minX + sizes[0].width + Self.gap
+        let last = bounds.maxX - sizes[2].width - Self.gap - sizes[1].width
+        let middle = max(first, min(last, bounds.midX - sizes[1].width / 2))
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: .unspecified)
+        subviews[1].place(at: CGPoint(x: middle, y: bounds.midY), anchor: .leading, proposal: .unspecified)
+        subviews[2].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: .unspecified)
     }
 }
 
@@ -1431,6 +1452,8 @@ private struct SpaceIconTab: View {
 private struct SpaceDot: View {
     let space: Space
     let isCurrent: Bool
+    /// Alan sayısı arttıkça noktalar sıklaşır, satırdan taşmaz.
+    let width: CGFloat
     let indicator: Namespace.ID
     @EnvironmentObject private var store: BrowserStore
     @ViewState private var isHovered = false
@@ -1441,15 +1464,15 @@ private struct SpaceDot: View {
             ZStack {
                 Circle()
                     .fill(theme.foreground.opacity(isHovered ? 0.55 : 0.32))
-                    .frame(width: 6, height: 6)
+                    .frame(width: min(6, width * 0.6), height: min(6, width * 0.6))
                 if isCurrent {
                     Circle()
                         .fill(theme.foreground)
-                        .frame(width: 7, height: 7)
+                        .frame(width: min(7, width * 0.85), height: min(7, width * 0.85))
                         .matchedGeometryEffect(id: "space", in: indicator)
                 }
             }
-            .frame(width: 18, height: 24)
+            .frame(width: width, height: 24)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())

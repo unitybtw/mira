@@ -372,6 +372,7 @@ private struct ProfileChoice: View {
 /// Kenar çubuğunun altındaki "+": Arc'taki gibi yeni sekme, klasör ya da alan.
 struct NewItemMenu: View {
     @EnvironmentObject private var store: BrowserStore
+    @ObservedObject private var panels = WebPanels.shared
     @ViewState private var isHovered = false
 
     var body: some View {
@@ -380,6 +381,9 @@ struct NewItemMenu: View {
             Button("New Folder") { store.createFolder() }
             Divider()
             Button("New Space…") { store.addSpace() }
+            Divider()
+            // Panel düğmesi alt çubuğu kalabalıklaştırıyordu; buraya ve ⌥⌘P'ye taşındı.
+            Button(panels.isVisible ? "Hide Notes and Web Panels" : "Notes and Web Panels") { panels.toggle() }
         } label: {
             Image(systemName: "plus")
                 .font(.system(size: 13))

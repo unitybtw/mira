@@ -394,25 +394,3 @@ private struct NotesView: View {
         return words == 0 ? "Empty" : "\(words) words"
     }
 }
-
-/// Kenar çubuğunun altındaki panel düğmesi.
-struct SidePanelButton: View {
-    @EnvironmentObject private var store: BrowserStore
-    @ObservedObject private var panels = WebPanels.shared
-    @ViewState private var isHovered = false
-
-    var body: some View {
-        Button { panels.toggle() } label: {
-            Image(systemName: panels.isVisible ? "sidebar.right" : "sidebar.right")
-                .font(.system(size: 12.5, weight: .medium))
-                .symbolVariant(panels.isVisible ? .fill : .none)
-                .frame(width: 28, height: 28)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(isHovered || panels.isVisible ? store.theme.hoverFill : .clear))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PressableStyle())
-        .foregroundStyle(store.theme.foreground.opacity(0.78))
-        .onHover { hovering in withAnimation(.easeOut(duration: 0.12)) { isHovered = hovering } }
-        .tooltip("Notes and web panels (⌥⌘P)")
-    }
-}
