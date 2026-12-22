@@ -236,10 +236,9 @@ final class BrowserStore: ObservableObject {
             self.discardPrerender()
             let dataStore = self.dataStore(forSpace: self.currentSpaceID, favorite: false)
             let configuration = BrowserTab.makeConfiguration(dataStore: dataStore)
-            // Kullanıcı henüz Enter'a basmadı: sesli otomatik oynatma kullanıcı dokunana kadar bekler.
-            configuration.mediaTypesRequiringUserActionForPlayback = .audio
             let tab = BrowserTab(url: nil, spaceID: self.currentSpaceID, configuration: configuration, store: self)
             tab.isPrerender = true
+            tab.webView.setAllMediaPlaybackSuspended(true, completionHandler: nil)
             ContentBlocker.shared.apply(to: tab.webView, host: url.host())
             tab.load(url)
             self.prerendered = (url, tab)
@@ -250,16 +249,18 @@ final class BrowserStore: ObservableObject {
         prerenderTask?.cancel()
         guard let tab = prerendered?.tab else { return }
         prerendered = nil
-        tab.webView.stopLoading()
-        tab.webView.navigationDelegate = nil
-        tab.webView.uiDelegate = nil
+        tab.tearDown()
     }
 
     /// Bu adres için önceden yüklenmiş sekme varsa onu verir (bir kez).
     private func takePrerender(for url: URL) -> BrowserTab? {
         prerenderTask?.cancel()
-        guard let entry = prerendered, entry.url == url else { discardPrerender(); return nil }
+        guard let entry = prerendered, entry.url == url, entry.tab.spaceID == currentSpaceID else {
+            discardPrerender()
+            return nil
+        }
         prerendered = nil
+        entry.tab.webView.setAllMediaPlaybackSuspended(false, completionHandler: nil)
         return entry.tab
     }
 
@@ -1349,7 +1350,9 @@ final class BrowserStore: ObservableObject {
     }
 
     func tab(for webView: WKWebView) -> BrowserTab? {
-        tabs.first { $0.webView === webView } ?? (peekTab?.webView === webView ? peekTab : nil)
+        tabs.first { $0.webView === webView }
+            ?? (peekTab?.webView === webView ? peekTab : nil)
+            ?? MiniWindows.shared.tab(containing: webView)
     }
 
     var nowPlayingTab: BrowserTab? {
@@ -1411,6 +1414,7 @@ final class BrowserStore: ObservableObject {
     /// Mini pencereden gelen sekme ana pencerede, bugünün listesinin en üstünde seçilir.
     func adoptTab(_ tab: BrowserTab) {
         tab.spaceID = currentSpaceID
+        ensureDataStore(for: tab)
         hidePalette()
         if peekTab != nil { closePeek() }
         withAnimation(Self.spring) {
@@ -1424,14 +1428,14 @@ final class BrowserStore: ObservableObject {
     // MARK: - Peek
 
     func openPeek(url: URL) {
-        peekTab?.stopLoading()
+        peekTab?.tearDown()
         let tab = BrowserTab(url: url, spaceID: currentSpaceID, store: self)
         withAnimation(Self.spring) { peekTab = tab }
     }
 
     func closePeek() {
         guard let tab = peekTab else { return }
-        tab.stopLoading()
+        tab.tearDown()
         withAnimation(Self.spring) { peekTab = nil }
     }
 
@@ -1439,6 +1443,7 @@ final class BrowserStore: ObservableObject {
     func expandPeek() {
         guard let tab = peekTab else { return }
         tab.spaceID = currentSpaceID
+        ensureDataStore(for: tab)
         withAnimation(Self.spring) {
             peekTab = nil
             tabs.insert(tab, at: 0)

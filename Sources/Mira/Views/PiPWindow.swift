@@ -106,9 +106,9 @@ final class PiPController: NSObject, ObservableObject, NSWindowDelegate {
         panel = nil
         videoContainer = nil
 
-        // Kapatma (X): panel yumuşakça sönüp kaybolduktan sonra WebView temizlenir.
+        // Kapatma (X): panel yumuşakça sönüp kaybolduktan sonra WebView temizlenir;
+        // activeTab animasyon bitene kadar korunur ki WebViewContainer erken geri çekip siyah flaş oluşturmasın.
         if pause, animated, let closingPanel {
-            activeTab = nil
             closingPanel.delegate = nil
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = 0.16
@@ -123,6 +123,7 @@ final class PiPController: NSObject, ObservableObject, NSWindowDelegate {
                     current.webView.alphaValue = 1
                     closingPanel.contentView = nil
                     closingPanel.orderOut(nil)
+                    if self.activeTab === current { self.activeTab = nil }
                 }
             }
             return
@@ -130,8 +131,14 @@ final class PiPController: NSObject, ObservableObject, NSWindowDelegate {
 
         // Sekmeye dönüş: WebView ana pencerede eski boyutuna dönüp sayfa CSS'i geri gelene dek
         // kısa süre gizli tutulur, sonra yumuşakça belirir (büyüme/küçülme flaşı sıfır).
-        returningTabID = current.id
-        current.webView.alphaValue = 0
+        let isSelectedInMain = current.store?.selectedID == current.id
+            || (current.store?.activeSplit.map { $0.leading.id == current.id || $0.trailing.id == current.id } ?? false)
+        if isSelectedInMain {
+            returningTabID = current.id
+            current.webView.alphaValue = 0
+        } else {
+            current.webView.alphaValue = 1
+        }
         MediaCenter.run("exitInlinePiP()", in: nil, of: current.webView)
 
         if let closingPanel {
@@ -144,13 +151,16 @@ final class PiPController: NSObject, ObservableObject, NSWindowDelegate {
         }
 
         activeTab = nil
+        guard isSelectedInMain else { return }
         let targetID = current.id
         Task { @MainActor [weak self, weak current] in
             guard let current else { return }
-            _ = try? await current.webView.callAsyncJavaScript(
-                "return await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => r(true), 80))));",
-                contentWorld: MediaCenter.world
-            )
+            if current.webView.window != nil {
+                _ = try? await current.webView.callAsyncJavaScript(
+                    "return await new Promise(r => { const t = setTimeout(() => r(true), 180); requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => { clearTimeout(t); r(true); }, 80))); });",
+                    contentWorld: MediaCenter.world
+                )
+            }
             guard !PiPController.shared.isShowing(current) else { return }
             if self?.returningTabID == targetID {
                 self?.returningTabID = nil
@@ -201,6 +211,16 @@ final class PiPController: NSObject, ObservableObject, NSWindowDelegate {
         panel.aspectRatio = NSSize(width: currentRatio * 100, height: 100)
         panel.hidesOnDeactivate = false
         panel.delegate = self
+        panel.onKey = { [weak self, weak tab] keyCode in
+            guard let tab else { return false }
+            switch keyCode {
+            case 49: tab.toggleMediaPlaying(); return true // Space
+            case 123: tab.seekMedia(by: -10); return true  // Left arrow
+            case 124: tab.seekMedia(by: 10); return true   // Right arrow
+            case 53: self?.close(tab: tab, pause: true, animated: true); return true // Esc
+            default: return false
+            }
+        }
 
         let rootView = NSView(frame: NSRect(origin: .zero, size: initialSize))
         rootView.wantsLayer = true
@@ -283,8 +303,14 @@ final class PiPController: NSObject, ObservableObject, NSWindowDelegate {
 }
 
 private final class PiPPanel: NSPanel {
+    var onKey: ((UInt16) -> Bool)?
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    override func keyDown(with event: NSEvent) {
+        if onKey?(event.keyCode) == true { return }
+        super.keyDown(with: event)
+    }
 }
 
 private final class NonInteractiveContainer: NSView {

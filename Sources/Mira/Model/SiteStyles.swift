@@ -200,7 +200,8 @@ final class SiteStyles: NSObject, ObservableObject {
     /// Sayfada öğe seçme modunu açar; tıklanan öğe gizlenir ve hatırlanır.
     func startZapping(in tab: BrowserTab) {
         attach(to: tab.webView)
-        tab.webView.evaluateJavaScript("window.__miraStyles && window.__miraStyles.pick()", in: nil, in: Self.world, completionHandler: nil)
+        let bootstrap = "if (!window.__miraStyles) { window.__miraStylesConfig = \(configJSON);\n\(Self.script)\n}\nwindow.__miraStyles && window.__miraStyles.pick();"
+        tab.webView.evaluateJavaScript(bootstrap, in: nil, in: Self.world, completionHandler: nil)
     }
 
     private static let script = #"""
@@ -210,6 +211,7 @@ final class SiteStyles: NSObject, ObservableObject {
       let config = window.__miraStylesConfig || {};
       let darkStyle = null, zapStyle = null, boostStyle = null;
       const setDarkFlag = (on) => {
+        if (!document.documentElement) return;
         if (on) document.documentElement.setAttribute('data-mira-dark', '');
         else document.documentElement.removeAttribute('data-mira-dark');
       };
@@ -238,11 +240,13 @@ final class SiteStyles: NSObject, ObservableObject {
         const pref = (config.dark || {})[host];
         const wanted = pref === 'on' || (pref !== 'off' && config.darkAll);
         if (!wanted) { if (darkStyle) { darkStyle.remove(); darkStyle = null; } setDarkFlag(false); return; }
+        const targetRoot = root();
+        if (!targetRoot) return;
         if (!darkStyle) {
           darkStyle = document.createElement('style');
           darkStyle.textContent = DARK_CSS;
         }
-        if (!darkStyle.isConnected) root().appendChild(darkStyle);
+        if (!darkStyle.isConnected) targetRoot.appendChild(darkStyle);
         setDarkFlag(true);
         // Genel ayarla açıldıysa ve site zaten koyuysa geri alınır (yalnızca açıkça istenen sitede zorlanır).
         if (pref !== 'on') {
@@ -250,7 +254,8 @@ final class SiteStyles: NSObject, ObservableObject {
             darkStyle && darkStyle.remove();
             setDarkFlag(false);
             const dark = pageIsAlreadyDark();
-            if (!dark && darkStyle) { root().appendChild(darkStyle); setDarkFlag(true); }
+            const r = root();
+            if (!dark && darkStyle && r) { r.appendChild(darkStyle); setDarkFlag(true); }
           };
           if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', check, { once: true });
           else check();
@@ -260,14 +265,18 @@ final class SiteStyles: NSObject, ObservableObject {
       function applyZaps() {
         const list = (config.zap || {})[key(location.hostname)] || [];
         if (!list.length) { if (zapStyle) { zapStyle.remove(); zapStyle = null; } return; }
+        const targetRoot = root();
+        if (!targetRoot) return;
         if (!zapStyle) zapStyle = document.createElement('style');
         zapStyle.textContent = list.map(s => s + '{display:none !important}').join('\n');
-        if (!zapStyle.isConnected) root().appendChild(zapStyle);
+        if (!zapStyle.isConnected) targetRoot.appendChild(zapStyle);
       }
 
       function applyBoost() {
         const b = (config.boost || {})[key(location.hostname)];
         if (!b) { if (boostStyle) { boostStyle.remove(); boostStyle = null; } return; }
+        const targetRoot = root();
+        if (!targetRoot) return;
         let css = '';
         // Renk: sayfanın üstüne "color" karışımlı ince bir katman (Arc'taki Boost rengi gibi).
         // Karanlık modun tersine çevirme + 180° döndürmesi tonu korur; ayrıca düzeltme gerekmez.
@@ -282,11 +291,15 @@ final class SiteStyles: NSObject, ObservableObject {
         css += b.css || '';
         if (!boostStyle) boostStyle = document.createElement('style');
         boostStyle.textContent = css;
-        if (!boostStyle.isConnected) root().appendChild(boostStyle);
+        if (!boostStyle.isConnected) targetRoot.appendChild(boostStyle);
       }
 
       function apply(next) {
         if (next) config = next;
+        if (!root()) {
+          document.addEventListener('DOMContentLoaded', () => apply(), { once: true });
+          return;
+        }
         applyDark();
         applyZaps();
         applyBoost();
@@ -378,6 +391,8 @@ extension SiteStyles: WKScriptMessageHandler {
         MainActor.assumeIsolated {
             guard let body = message.body as? [String: Any],
                   let host = body["host"] as? String, let selector = body["selector"] as? String, !selector.isEmpty else { return }
+            // Gizli pencerede gizlenen öğeler diske (UserDefaults) yazılmaz.
+            if message.webView?.configuration.websiteDataStore.isPersistent == false { return }
             SiteStyles.shared.addZap(selector, for: host)
         }
     }

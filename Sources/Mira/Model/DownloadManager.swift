@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import SwiftUI
 import WebKit
 
 /// Kitaplıkta görünen tek bir indirme.
@@ -17,6 +18,7 @@ final class DownloadItem: ObservableObject, Identifiable {
     /// Karantina kaydı için: dosyanın indirildiği adres ve indirmeyi başlatan sayfa.
     fileprivate var sourceURL: URL?
     fileprivate var pageURL: URL?
+    fileprivate var isPrivate = false
 
     var filename: String { destination.lastPathComponent }
 
@@ -38,6 +40,28 @@ final class DownloadManager: NSObject, ObservableObject, WKDownloadDelegate {
     static let shared = DownloadManager()
 
     @Published private(set) var items: [DownloadItem] = []
+    /// Gizli penceredeki indirmenin durumu: yalnızca o pencerede kısa süre görünür. Listeye, diske ya da
+    /// ana pencereye yazılmaz.
+    @Published private(set) var privateNotice: PrivateNotice?
+    private var noticeTask: Task<Void, Never>?
+
+    struct PrivateNotice {
+        weak var webView: WKWebView?
+        let toast: Toast
+    }
+
+    private func notify(_ item: DownloadItem, _ download: WKDownload, _ message: String, icon: String) {
+        guard item.isPrivate else { store?.showToast(message, icon: icon); return }
+        noticeTask?.cancel()
+        withAnimation(BrowserStore.snappy) {
+            privateNotice = PrivateNotice(webView: download.webView, toast: Toast(message: message, icon: icon))
+        }
+        noticeTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(2.5))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.25)) { self?.privateNotice = nil }
+        }
+    }
     weak var store: BrowserStore?
     private var itemsByDownload: [ObjectIdentifier: DownloadItem] = [:]
 
@@ -62,9 +86,14 @@ final class DownloadManager: NSObject, ObservableObject, WKDownloadDelegate {
         var name = String(scalars).trimmingCharacters(in: .whitespacesAndNewlines)
         while name.hasPrefix(".") { name.removeFirst() }
         if name.isEmpty { name = "download" }
-        if name.count > 200 {
-            let ext = (name as NSString).pathExtension
-            name = String(name.prefix(180)) + (ext.isEmpty ? "" : "." + ext)
+        if name.utf8.count > 220 {
+            var ext = (name as NSString).pathExtension
+            if ext.utf8.count > 24 { ext = String(ext.prefix(24)) }
+            var stem = (name as NSString).deletingPathExtension
+            let maxStemBytes = max(16, 220 - ext.utf8.count - (ext.isEmpty ? 0 : 1))
+            while stem.utf8.count > maxStemBytes && !stem.isEmpty { stem.removeLast() }
+            if stem.isEmpty { stem = "download" }
+            name = ext.isEmpty ? stem : "\(stem).\(ext)"
         }
         return name
     }
@@ -92,17 +121,20 @@ final class DownloadManager: NSObject, ObservableObject, WKDownloadDelegate {
         let base = name.deletingPathExtension
         let ext = name.pathExtension
 
+        let activeDestinations = Set(itemsByDownload.values.map(\.destination))
         var destination = folder.appendingPathComponent(name as String)
         var counter = 1
-        while fileManager.fileExists(atPath: destination.path) {
+        while fileManager.fileExists(atPath: destination.path) || activeDestinations.contains(destination) {
             let numbered = ext.isEmpty ? "\(base) (\(counter))" : "\(base) (\(counter)).\(ext)"
             destination = folder.appendingPathComponent(numbered)
             counter += 1
         }
 
+        let isPrivate = download.webView?.configuration.websiteDataStore.isPersistent == false
         let item = DownloadItem(destination: destination, download: download)
-        item.sourceURL = response.url ?? download.originalRequest?.url
-        item.pageURL = download.webView?.url
+        item.isPrivate = isPrivate
+        item.sourceURL = isPrivate ? nil : (response.url ?? download.originalRequest?.url)
+        item.pageURL = isPrivate ? nil : download.webView?.url
         item.observation = download.progress.publisher(for: \.fractionCompleted)
             .throttle(for: .milliseconds(150), scheduler: RunLoop.main, latest: true)
             .sink { [weak self, weak item] value in
@@ -112,8 +144,8 @@ final class DownloadManager: NSObject, ObservableObject, WKDownloadDelegate {
                 }
             }
         itemsByDownload[ObjectIdentifier(download)] = item
-        items.insert(item, at: 0)
-        store?.showToast("Downloading \(item.filename)", icon: "arrow.down.circle")
+        if !isPrivate { items.insert(item, at: 0) }
+        notify(item, download, "Downloading \(item.filename)", icon: "arrow.down.circle")
         return destination
     }
 
@@ -124,7 +156,7 @@ final class DownloadManager: NSObject, ObservableObject, WKDownloadDelegate {
         item.state = .finished
         Self.quarantine(item.destination, source: item.sourceURL, page: item.pageURL)
         objectWillChange.send()
-        store?.showToast("Downloaded \(item.filename)", icon: "checkmark.circle")
+        notify(item, download, "Downloaded \(item.filename)", icon: "checkmark.circle")
         NSApp.requestUserAttention(.informationalRequest)
     }
 
@@ -133,18 +165,19 @@ final class DownloadManager: NSObject, ObservableObject, WKDownloadDelegate {
         item.observation = nil
         if item.state != .cancelled {
             item.state = .failed
-            store?.showToast("Download failed", icon: "exclamationmark.triangle")
+            notify(item, download, "Download failed", icon: "exclamationmark.triangle")
         }
         objectWillChange.send()
     }
 
     func cancel(_ item: DownloadItem) {
+        if let download = item.download { itemsByDownload.removeValue(forKey: ObjectIdentifier(download)) }
         item.cancel()
         objectWillChange.send()
     }
 
     func remove(_ item: DownloadItem) {
-        if item.state == .running { item.cancel() }
+        if item.state == .running { cancel(item) }
         items.removeAll { $0.id == item.id }
     }
 

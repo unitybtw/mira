@@ -96,9 +96,8 @@ final class MiniWindows: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow, let tab = windows.removeValue(forKey: window) else { return }
-        tab.cancelPermissionRequest()
-        tab.stopCapture()
-        tab.stopLoading()
+        window.delegate = nil
+        tab.tearDown()
         // Sayfanın sesi pencere kapandıktan sonra çalmaya devam etmesin.
         DispatchQueue.main.async { window.contentView = nil }
     }
@@ -120,6 +119,7 @@ final class MiniWindows: NSObject, NSWindowDelegate {
 /// Mini pencerenin içeriği: üstte site adı ve düğmeler, altta camdan çerçeve içinde sayfa.
 struct MiniBrowserView: View {
     @ObservedObject var tab: BrowserTab
+    @ObservedObject private var downloads = DownloadManager.shared
     let moveToMain: () -> Void
     let close: () -> Void
     @EnvironmentObject private var store: BrowserStore
@@ -127,7 +127,6 @@ struct MiniBrowserView: View {
     @FocusState private var addressFocused: Bool
 
     /// Gizli pencere her zaman koyu mor tonda görünür; normal pencereyle karışmasın.
-
     var body: some View {
         ZStack {
             if tab.isPrivate {
@@ -172,14 +171,23 @@ struct MiniBrowserView: View {
                 .padding(.trailing, 10)
                 .frame(height: 52)
 
-                WebViewContainer(tab: tab, theme: store.theme, shouldFocus: true)
+                WebViewContainer(tab: tab, theme: store.theme, shouldFocus: !addressFocused && !(tab.isPrivate && tab.displayURL == nil))
                     .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
                             .strokeBorder(.black.opacity(0.08), lineWidth: 0.5)
                     )
+                    .overlay(alignment: .top) {
+                        if let request = tab.permissionRequest {
+                            PermissionPrompt(tab: tab, request: request)
+                                .id(request.id)
+                                .padding(.top, 14)
+                                .transition(.move(edge: .top).combined(with: .opacity))
+                        }
+                    }
+                    .animation(.spring(response: 0.38, dampingFraction: 0.82), value: tab.permissionRequest)
                     .overlay(alignment: .topTrailing) {
-                        if let pending = tab.pendingPassword {
+                        if let pending = tab.pendingPassword, tab.permissionRequest == nil {
                             SavePasswordPrompt(tab: tab, pending: pending)
                                 .id(pending.id)
                                 .padding(12)
@@ -187,6 +195,14 @@ struct MiniBrowserView: View {
                         }
                     }
                     .animation(.spring(response: 0.4, dampingFraction: 0.84), value: tab.pendingPassword)
+                    .overlay(alignment: .bottom) {
+                        if let notice = downloads.privateNotice, notice.webView === tab.webView {
+                            ToastView(toast: notice.toast)
+                                .id(notice.toast.id)
+                                .padding(.bottom, 22)
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                        }
+                    }
                     .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
                     .padding([.horizontal, .bottom], Theme.cardInset)
             }
@@ -194,6 +210,7 @@ struct MiniBrowserView: View {
         .ignoresSafeArea()
         .environment(\.colorScheme, tab.isPrivate ? .dark : store.colorScheme)
         .onAppear {
+            address = tab.displayURL?.absoluteString ?? ""
             if tab.isPrivate && tab.displayURL == nil { addressFocused = true }
         }
         .onChange(of: tab.displayURL) { if !addressFocused { address = tab.displayURL?.absoluteString ?? "" } }

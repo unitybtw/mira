@@ -34,10 +34,10 @@ final class FaviconCache {
         images.countLimit = 400
     }
 
-    /// Sitenin kök favicon adresi ("https://site/favicon.ico").
+    /// Sitenin kök favicon adresi (port korunur: "http://localhost:3000/favicon.ico").
     static func rootIcon(for url: URL) -> URL? {
-        guard let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme), let host = url.host() else { return nil }
-        return URL(string: "\(scheme)://\(host)/favicon.ico")
+        guard let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme), url.host() != nil else { return nil }
+        return URL(string: "/favicon.ico", relativeTo: url)?.absoluteURL
     }
 
     func cached(_ url: URL?) -> NSImage? {
@@ -50,7 +50,7 @@ final class FaviconCache {
         guard let url, let scheme = url.scheme?.lowercased(), ["http", "https", "data"].contains(scheme) else { return nil }
         let key = url.absoluteString
         if !isPrivate, let image = images.object(forKey: key as NSString) { return image }
-        if let failed = failures[key], Date().timeIntervalSince(failed) < 600 { return nil }
+        if !isPrivate, let failed = failures[key], Date().timeIntervalSince(failed) < 600 { return nil }
         if !isPrivate, let task = inFlight[key] { return await task.value }
 
         let session = isPrivate ? privateSession : session
@@ -61,11 +61,13 @@ final class FaviconCache {
         }
         if !isPrivate { inFlight[key] = task }
         let image = await task.value
-        inFlight[key] = nil
-        if let image {
-            if !isPrivate { images.setObject(image, forKey: key as NSString) }
-        } else {
-            failures[key] = Date()
+        if !isPrivate {
+            inFlight[key] = nil
+            if let image {
+                images.setObject(image, forKey: key as NSString)
+            } else {
+                failures[key] = Date()
+            }
         }
         return image
     }

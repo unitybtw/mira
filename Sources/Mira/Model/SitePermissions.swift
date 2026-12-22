@@ -159,6 +159,8 @@ final class SitePermissions: ObservableObject {
         blockerAllowed = []
         UserDefaults.standard.removeObject(forKey: Self.javascriptKey)
         UserDefaults.standard.removeObject(forKey: Self.blockerKey)
+        SiteZoom.removeAll()
+        objectWillChange.send()
     }
 
     func savedState(of device: MediaDevice, for host: String) -> Bool? {

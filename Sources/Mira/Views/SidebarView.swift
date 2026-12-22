@@ -1251,8 +1251,12 @@ private struct TabContextMenu: View {
         if tab.isCapturing {
             Button("Stop Camera and Microphone") { tab.stopCapture() }
         }
-        if let host = tab.url?.host(), !SitePermissions.shared.decisions[host, default: [:]].isEmpty {
-            Button("Reset Site Permissions") { SitePermissions.shared.remove(host: host) }
+        if let host = tab.url?.host(), SitePermissions.shared.hosts.contains(SitePermissions.key(host)) {
+            Button("Reset Site Permissions") {
+                SitePermissions.shared.remove(host: host)
+                store.blockerSettingsChanged()
+                tab.resetZoom()
+            }
         }
         if !tab.isFavorite, store.spaces.count > 1 {
             Menu("Move to Space") {

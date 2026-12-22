@@ -215,6 +215,15 @@ private struct PeekView: View {
                 .background { if !Theme.usesGlass { Rectangle().fill(.bar) } }
 
                 WebViewContainer(tab: tab, theme: store.theme, shouldFocus: !store.isPaletteVisible)
+                    .overlay(alignment: .top) {
+                        if let request = tab.permissionRequest {
+                            PermissionPrompt(tab: tab, request: request)
+                                .id(request.id)
+                                .padding(.top, 14)
+                                .transition(.move(edge: .top).combined(with: .opacity))
+                        }
+                    }
+                    .animation(.spring(response: 0.38, dampingFraction: 0.82), value: tab.permissionRequest)
                     .clipShape(RoundedRectangle(cornerRadius: Theme.usesGlass ? 12 : 0, style: .continuous))
                     .padding([.horizontal, .bottom], Theme.usesGlass ? 6 : 0)
             }
@@ -228,6 +237,8 @@ private struct PeekView: View {
 
 /// macOS 26'da sayfa cam bir çerçevenin içinde yüzer; öncesinde düz kart.
 private struct PeekFrame: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         if #available(macOS 26.0, *) {
@@ -240,7 +251,7 @@ private struct PeekFrame: ViewModifier {
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.black.opacity(0.12), lineWidth: 0.5))
                 .background {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(.white)
+                        .fill(colorScheme == .dark ? Color(white: 0.12) : .white)
                         .shadow(color: .black.opacity(0.3), radius: 30, y: 12)
                 }
         }
@@ -269,7 +280,7 @@ private struct PeekButton: View {
 }
 
 /// Alttan kısa süreliğine beliren bildirim (bağlantı kopyalandı, indirildi…).
-private struct ToastView: View {
+struct ToastView: View {
     let toast: Toast
 
     var body: some View {

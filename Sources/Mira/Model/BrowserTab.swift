@@ -140,7 +140,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         // Bazı siteler "Safari" geçmeyen user agent'a eksik sayfa gönderiyor.
         configuration.applicationNameForUserAgent = "Version/26.0 Safari/605.1.15"
         configuration.preferences.isElementFullscreenEnabled = true
-        configuration.webExtensionController = ExtensionManager.shared.controller
+        // Gizli pencerelerde (kalıcı olmayan veri deposu) eklentiler çalıştırılmaz.
+        if dataStore.isPersistent {
+            configuration.webExtensionController = ExtensionManager.shared.controller
+        }
         // macOS'te PiP yalnızca WebKit'in özel bir ayarıyla açılıyor; ayar yoksa atlanır.
         if configuration.preferences.responds(to: NSSelectorFromString("_setAllowsPictureInPictureMediaPlayback:")) {
             configuration.preferences.setValue(true, forKey: "allowsPictureInPictureMediaPlayback")
@@ -177,13 +180,21 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     /// Arc'ta sabit sekmeyi kapatmak gibi: sekme listede kalır, sayfa bellekten atılır.
-    /// Kapatılan sekme: ses ve görüntü hemen durur, PiP kapanır; kapanma animasyonu bitince sayfa
-    /// boşaltılır. Sekmeye bir yerde hâlâ başvuru kalsa bile arka planda çalmaya, ağ ve bellek kullanmaya devam etmez.
+    private var lastProcessCrashAt: Date?
+
+    /// Kapatılan sekme: ses, görüntü, izin isteği, kamera/mikrofon ve PiP hemen durur; kapanma animasyonu
+    /// bitince sayfa boşaltılır. Sekmeye bir yerde hâlâ başvuru kalsa bile kaynak sızdırmaz.
     func tearDown() {
+        cancelPermissionRequest()
+        stopCapture()
         ReadAloud.shared.stop(ifReading: self)
-        PiPController.shared.close(tab: self, pause: true)
+        PageTranslator.shared.forget(self)
+        PiPController.shared.close(tab: self, pause: true, animated: false)
         releasePictureInPictureHolder()
+        cancellables.removeAll()
         let webView = webView
+        webView.navigationDelegate = nil
+        webView.uiDelegate = nil
         webView.stopLoading()
         webView.pauseAllMediaPlayback { }
         webView.closeAllMediaPresentations { }
@@ -195,8 +206,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
     }
 
-    func unload() {
-        guard let target = pinnedURL ?? displayURL, isLoaded else { return }
+    func unload(resetToPinnedURL: Bool = true) {
+        let target = resetToPinnedURL ? (pinnedURL ?? displayURL) : (displayURL ?? pinnedURL)
+        guard let target, isLoaded else { return }
         placeholderTitle = title
         replaceWebView()
         pendingURL = target
@@ -219,14 +231,20 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Chrome'daki Bellek Tasarrufu: uzun süredir bakılmayan sekme bellekten atılır.
     /// Medya oynatan, kamera/mikrofon kullanan ya da formuna yazı girilmiş sekmeler uyutulmaz.
     func sleepIfIdle() async {
-        guard isLoaded, !isSleeping, !isCapturing, !(media?.isPlaying ?? false), !isPrivate, reader == nil else { return }
+        guard isLoaded, !isSleeping, !isCapturing, !(media?.isPlaying ?? false), !isPrivate, reader == nil,
+              !PiPController.shared.isShowing(self) else { return }
         let js = """
         return [...document.querySelectorAll('input:not([type=hidden]):not([type=search]):not([type=checkbox]):not([type=radio]), textarea, [contenteditable=""], [contenteditable=true]')]
           .some(el => el.isContentEditable ? (el.innerText || '').trim().length > 0 && el !== document.body : (el.value || '') !== (el.defaultValue || ''));
         """
         let hasEdits = (try? await webView.callAsyncJavaScript(js, contentWorld: .defaultClient)) as? Bool ?? true
-        guard !hasEdits, isLoaded else { return }
-        unload()
+        // Bekleme sırasında sekme yeniden açılmış, bölünmüş görünüme girmiş veya medya başlamış olabilir.
+        guard !hasEdits, isLoaded, !isCapturing, !(media?.isPlaying ?? false), reader == nil,
+              !PiPController.shared.isShowing(self),
+              store?.selectedID != id,
+              !(store?.activeSplit.map { $0.leading.id == id || $0.trailing.id == id } ?? false),
+              AIPresence.shared.agentTabID != id else { return }
+        unload(resetToPinnedURL: false)
         isSleeping = true
     }
 
@@ -248,14 +266,24 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     private func replaceWebView() {
         cancelPermissionRequest()
+        stopCapture()
+        ReadAloud.shared.stop(ifReading: self)
+        PageTranslator.shared.forget(self)
+        PiPController.shared.close(tab: self, pause: true, animated: false)
+        releasePictureInPictureHolder()
+        reader = nil
+        pendingPassword = nil
         let old = webView
         old.stopLoading()
+        old.pauseAllMediaPlayback { }
+        old.closeAllMediaPresentations { }
         old.navigationDelegate = nil
         old.uiDelegate = nil
         old.removeFromSuperview()
+        old.loadHTMLString("", baseURL: nil)
         resetMedia()
         objectWillChange.send()
-        let dataStore = store?.dataStore(forSpace: spaceID, favorite: isFavorite) ?? .default()
+        let dataStore = isPrivate ? .nonPersistent() : (store?.dataStore(forSpace: spaceID, favorite: isFavorite) ?? .default())
         webView = WKWebView(frame: .zero, configuration: BrowserTab.makeConfiguration(dataStore: dataStore))
         setUpWebView(applyBlocker: true)
         isLoading = false
@@ -502,7 +530,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     private func setZoom(_ value: CGFloat) {
         webView.pageZoom = value
-        SiteZoom.set(value, for: webView.url?.host())
+        if !isPrivate { SiteZoom.set(value, for: webView.url?.host()) }
         let icon = value > 1 ? "plus.magnifyingglass" : value < 1 ? "minus.magnifyingglass" : "magnifyingglass"
         store?.showToast("Zoom \(Int((value * 100).rounded()))%", icon: icon)
     }
@@ -563,10 +591,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     // MARK: - Kamera ve mikrofon
 
-    /// Kullanıcının izin kartındaki kararı; `remember` ise site için saklanır.
+    /// Kullanıcının izin kartındaki kararı; `remember` ise (gizli pencere dışında) site için saklanır.
     func resolvePermission(_ allowed: Bool, remember: Bool) {
         guard let request = permissionRequest, let continuation = permissionContinuation else { return }
-        if remember && request.canRemember { SitePermissions.shared.set(allowed, for: request.host, devices: request.devices) }
+        if !isPrivate && remember && request.canRemember {
+            SitePermissions.shared.set(allowed, for: request.host, devices: request.devices)
+        }
         permissionContinuation = nil
         permissionRequest = nil
         continuation.resume(returning: allowed)
@@ -607,8 +637,16 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     private func updateFaviconFromPage() {
-        guard let pageURL = webView.url, let host = pageURL.host() else { return }
+        guard let pageURL = webView.url, let host = pageURL.host() else {
+            favicon = nil
+            faviconHost = nil
+            return
+        }
         if host == faviconHost, favicon != nil { return }
+        if host != faviconHost {
+            favicon = nil
+            faviconHost = host
+        }
 
         let script = """
         (() => {
@@ -622,7 +660,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             let iconURL = (result as? String).flatMap { URL(string: $0) }
                 ?? URL(string: "/favicon.ico", relativeTo: pageURL)?.absoluteURL
             Task { @MainActor [weak self] in
-                self?.fetchFavicon(from: iconURL, host: host)
+                guard let self, self.webView.url?.host() == host else { return }
+                self.fetchFavicon(from: iconURL, host: host)
             }
         }
     }
@@ -634,7 +673,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         Task { @MainActor [weak self] in
             // Yalnızca http(s)/data simgeleri; gizli pencerede diske iz bırakmayan oturum.
             guard let image = await FaviconCache.shared.image(for: iconURL, isPrivate: isPrivate) else { return }
-            self?.favicon = image
+            guard let self, self.faviconHost == host else { return }
+            self.favicon = image
         }
     }
 }
@@ -649,12 +689,12 @@ extension BrowserTab: WKNavigationDelegate {
     ) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
         let policy = policy(for: navigationAction)
         guard policy == .allow else { return (policy, preferences) }
-        // Site ayarları: alt çerçeveler de üst sayfanın ayarını izler.
-        let isMain = navigationAction.targetFrame?.isMainFrame ?? true
-        let host = isMain ? navigationAction.request.url?.host() : webView.url?.host()
+        // Site ayarları: alt çerçeveler üst sayfanın ayarını izler; target="_blank" (targetFrame == nil) kaynak sekmeyi değiştirmez.
+        let isExistingMainFrame = navigationAction.targetFrame?.isMainFrame == true
+        let host = isExistingMainFrame ? navigationAction.request.url?.host() : webView.url?.host()
         if let host {
             preferences.allowsContentJavaScript = SitePermissions.shared.isJavaScriptEnabled(for: host)
-            if isMain {
+            if isExistingMainFrame {
                 ContentBlocker.shared.apply(to: webView, host: host)
                 SiteStyles.shared.attach(to: webView)
                 PasswordAutofill.shared.attach(to: webView)
@@ -732,7 +772,7 @@ extension BrowserTab: WKNavigationDelegate {
         if store?.peekTab !== self, !isMini { ExtensionManager.shared.didChange(self, [.loading, .title, .URL]) }
         PageTranslator.shared.pageDidLoad(self)
         ReaderMode.checkAvailability(of: self)
-        ReadingList.shared.markRead(url: webView.url)
+        if !isPrivate { ReadingList.shared.markRead(url: webView.url) }
         if store?.selectedID == id {
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(1.2))
@@ -743,6 +783,13 @@ extension BrowserTab: WKNavigationDelegate {
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        if isPrerender { return }
+        let now = Date()
+        if let last = lastProcessCrashAt, now.timeIntervalSince(last) < 10 {
+            store?.showToast("Page crashed — press ⌘R to reload", icon: "exclamationmark.triangle")
+            return
+        }
+        lastProcessCrashAt = now
         webView.reload()
     }
 }
@@ -825,9 +872,12 @@ extension BrowserTab: WKUIDelegate {
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
         if isPrerender { return nil }
-        // Gizli sayfanın açtığı pencereler normal sekmeye düşmesin: aynı gizli pencerede açılır.
+        // Gizli sayfanın açtığı pencereler normal sekmeye düşmesin: aynı gizli pencerede açılır;
+        // about:blank (OAuth/yazdırma ara penceresi) mevcut sayfayı silmez.
         if isPrivate {
-            if navigationAction.request.url != nil { webView.load(navigationAction.request) }
+            if let url = navigationAction.request.url, url.absoluteString.lowercased() != "about:blank", !url.absoluteString.isEmpty {
+                webView.load(navigationAction.request)
+            }
             return nil
         }
         return store?.openTab(url: nil, configuration: configuration, after: self).webView
