@@ -6,6 +6,8 @@ struct SidebarView: View {
     @EnvironmentObject private var store: BrowserStore
     @Namespace private var selection
     @ObservedObject private var readAloud = ReadAloud.shared
+    /// Kenar çubuğu biçimi (Ayarlar > Appearance) değişince boşluklar hemen yeniden hesaplanır.
+    @ObservedObject private var preferences = Preferences.shared
     /// Kenara gelince açılan yüzen panel mi?
     var isFloating = false
 

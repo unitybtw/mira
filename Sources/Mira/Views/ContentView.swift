@@ -7,6 +7,7 @@ struct ContentView: View {
     @ObservedObject private var sidePanels = WebPanels.shared
     @ViewState private var isPeekingSidebar = false
     @Environment(\.colorScheme) private var systemScheme
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -113,6 +114,7 @@ struct ContentView: View {
             store.updateTitlebar(metrics)
         })
         .onAppear {
+            SettingsOpener.shared.openAction = openWindow
             Preferences.shared.applyAppearance()
             store.colorScheme = systemScheme
             store.installEventMonitors()

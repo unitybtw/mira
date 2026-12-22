@@ -258,9 +258,7 @@ final class AISettings: ObservableObject {
 
     /// Ayarlar penceresini Yapay Zekâ bölümünde açar.
     static func openSettings() {
-        UserDefaults.standard.set("ai", forKey: "mira.settings.pane")
-        NSApp.activate()
-        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        SettingsOpener.shared.open(pane: "ai")
     }
 
     // MARK: Apple Intelligence

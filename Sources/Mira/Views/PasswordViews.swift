@@ -152,7 +152,8 @@ struct PasswordSettings: View {
             }
         }
         .animation(.snappy(duration: 0.25), value: vault.isUnlocked)
-        .onAppear { vault.loadIfNeeded() }
+        .task { await vault.loadInBackground() }
+        .onChange(of: vault.isUnlocked) { if !vault.isUnlocked { revealed.removeAll() } }
         .alert("Delete the password for “\(pendingRemoval?.host ?? "")”?", isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } })) {
             Button("Delete", role: .destructive) {
                 if let credential = pendingRemoval { vault.remove(credential) }
@@ -167,106 +168,76 @@ struct PasswordSettings: View {
     // MARK: Kilitli
 
     private var locked: some View {
-        VStack(spacing: 16) {
-            Spacer()
-            ZStack {
-                Circle()
-                    .fill(Color(nsColor: .controlAccentColor))
-                    .frame(width: 76, height: 76)
-                    .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
-                Image(systemName: "key.fill")
-                    .font(.system(size: 30, weight: .semibold))
-                    .foregroundStyle(.white)
-            }
-            VStack(spacing: 6) {
-                Text("Passwords are locked")
-                    .font(.system(size: 20, weight: .semibold))
-                Text(vault.loadError ?? "Use Touch ID to see your saved passwords.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
-            Button {
-                isUnlocking = true
-                Task { @MainActor in
-                    _ = await vault.unlock()
-                    isUnlocking = false
+        ContentUnavailableView {
+            Label(vault.loadError == nil ? "Passwords Are Locked" : "Passwords Unavailable", systemImage: "lock.fill")
+        } description: {
+            Text(vault.loadError ?? "Use Touch ID or your Mac's password to see them.")
+        } actions: {
+            if vault.loadError != nil {
+                Button("Try Again") { Task { await vault.loadInBackground() } }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+            } else {
+                Button {
+                    isUnlocking = true
+                    Task { @MainActor in
+                        _ = await vault.unlock()
+                        isUnlocking = false
+                    }
+                } label: {
+                    Label("Unlock", systemImage: PasswordVault.biometryIcon)
                 }
-            } label: {
-                Label("Unlock", systemImage: PasswordVault.biometryIcon)
-                    .font(.system(size: 13, weight: .semibold))
-                    .padding(.horizontal, 10)
-                    .frame(height: 26)
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(isUnlocking)
+                .keyboardShortcut(.defaultAction)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .disabled(isUnlocking || vault.loadError != nil)
-            .keyboardShortcut(.defaultAction)
-
-            Text(vault.credentials.isEmpty ? "No saved passwords yet" : "\(vault.credentials.count) saved passwords")
-                .font(.system(size: 11.5))
-                .foregroundStyle(.tertiary)
-            Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(30)
     }
 
     // MARK: Açık
 
     private var unlocked: some View {
         Form {
-            Section {
-                Toggle("Offer to save passwords", isOn: $vault.offersToSave)
-                LabeledContent("Lock") {
-                    Button("Lock Now") { vault.lock() }
-                }
-            } footer: {
-                Text("Passwords are kept on this Mac encrypted with AES-256; the key lives in the Keychain. Filling, showing and copying require Touch ID; the vault locks after 3 minutes and when the display sleeps.")
-                    .settingsFooter()
-            }
+            SettingsHeader(pane: .passwords)
 
             Section {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("Search sites or usernames", text: $query)
-                        .textFieldStyle(.plain)
+                Toggle("Offer to save passwords", isOn: $vault.offersToSave)
+                LabeledContent {
+                    Button("Lock Now") { vault.lock() }
+                } label: {
+                    Text("Unlocked")
+                    Text("Locks after 3 minutes and when the display sleeps")
+                }
+            }
+
+            Section("Saved Passwords") {
+                if vault.credentials.count > 5 || !query.isEmpty {
+                    TextField("Search", text: $query, prompt: Text("Search sites or usernames"))
+                        .labelsHidden()
                 }
                 if filtered.isEmpty {
-                    Text(vault.credentials.isEmpty
-                         ? "No saved passwords yet. When you sign in to a site, Mira offers to save it, or you can import from Apple Passwords below."
-                         : "No results")
+                    Text(vault.credentials.isEmpty ? "Mira offers to save a password when you sign in to a site." : "No results for “\(query)”")
                         .foregroundStyle(.secondary)
-                } else {
-                    ForEach(filtered) { credential in
-                        CredentialRow(credential: credential, isRevealed: revealed.contains(credential.id)) {
-                            if revealed.contains(credential.id) { revealed.remove(credential.id) } else { revealed.insert(credential.id) }
-                        } onDelete: {
-                            pendingRemoval = credential
-                        }
+                }
+                ForEach(filtered) { credential in
+                    CredentialRow(credential: credential, isRevealed: revealed.contains(credential.id)) {
+                        if revealed.contains(credential.id) { revealed.remove(credential.id) } else { revealed.insert(credential.id) }
+                    } onDelete: {
+                        pendingRemoval = credential
                     }
                 }
-            } header: {
-                Text("Saved Passwords (\(vault.credentials.count))")
             }
 
             Section {
                 LabeledContent {
                     HStack {
                         Button("Open Passwords") { openPasswordsApp() }
-                        Button("Choose CSV…") { importCSV() }
+                        Button("Choose File…") { importCSV() }
                     }
                 } label: {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Import from Apple Passwords")
-                        Text("In the Passwords app, choose File › Export All Passwords… to create a CSV file, then choose it here. Files from Chrome, Safari, Firefox and 1Password work too.")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                if let importSummary {
-                    Label(importSummary, systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
+                    Text("From a CSV file")
+                    if let importSummary { Text(importSummary) }
                 }
                 if let importedFile {
                     LabeledContent {
@@ -275,31 +246,27 @@ struct PasswordSettings: View {
                             self.importedFile = nil
                         }
                     } label: {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("The CSV file contains your passwords in plain text")
-                            Text(importedFile.lastPathComponent)
-                                .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
-                        }
+                        Label("\(importedFile.lastPathComponent) still holds your passwords as plain text", systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
                     }
                 }
             } header: {
                 Text("Import")
+            } footer: {
+                Text("In Apple's Passwords app, choose File › Export All Passwords. Files from Chrome, Safari, Firefox and 1Password work too.")
+                    .settingsFooter()
             }
 
             if !vault.neverSave.isEmpty {
-                Section {
+                Section("Never Saved") {
                     ForEach(vault.neverSave, id: \.self) { site in
                         LabeledContent(site) {
                             Button("Remove") { vault.removeNeverSave(site) }
                         }
                     }
-                } header: {
-                    Text("Never Saved Sites")
                 }
             }
         }
-        .formStyle(.grouped)
     }
 
     private func openPasswordsApp() {
@@ -321,8 +288,13 @@ struct PasswordSettings: View {
               let text = try? String(contentsOf: url, encoding: .utf8) else { return }
         let result = vault.importCSV(text)
         withAnimation(.snappy) {
-            importSummary = "\(result.added) new, \(result.updated) updated" + (result.skipped > 0 ? ", \(result.skipped) skipped" : "")
-            importedFile = url
+            if result.added + result.updated > 0 {
+                importSummary = "\(result.added) new, \(result.updated) updated" + (result.skipped > 0 ? ", \(result.skipped) skipped" : "")
+                importedFile = url
+            } else {
+                importSummary = "No passwords were imported — check the CSV format"
+                importedFile = nil
+            }
         }
     }
 }
@@ -333,6 +305,7 @@ private struct CredentialRow: View {
     let onToggleReveal: () -> Void
     let onDelete: () -> Void
     @ViewState private var isHovered = false
+    @ViewState private var copied = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -359,9 +332,9 @@ private struct CredentialRow: View {
                 .contentTransition(.opacity)
             HStack(spacing: 2) {
                 iconButton(isRevealed ? "eye.slash" : "eye", help: isRevealed ? "Hide" : "Show", action: onToggleReveal)
-                iconButton("doc.on.doc", help: "Copy password") { copy(credential.password, label: "Password") }
+                iconButton(copied ? "checkmark" : "doc.on.doc", help: copied ? "Copied" : "Copy password") { copy(credential.password) }
                 Menu {
-                    Button("Copy Username") { copy(credential.username, label: "Username") }
+                    Button("Copy Username") { copy(credential.username) }
                     Button("Open Site") {
                         if let url = URL(string: "https://\(credential.host)") { _ = PasswordAutofill.shared.store?.openTab(url: url) }
                     }
@@ -393,7 +366,7 @@ private struct CredentialRow: View {
         .tooltip(help)
     }
 
-    private func copy(_ text: String, label: String) {
+    private func copy(_ text: String) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
@@ -403,6 +376,11 @@ private struct CredentialRow: View {
             try? await Task.sleep(for: .seconds(90))
             if pasteboard.changeCount == changeCount { pasteboard.clearContents() }
         }
-        PasswordAutofill.shared.store?.showToast("\(label) copied", icon: "doc.on.doc")
+        // Ana penceredeki bildirim Ayarlar'ın arkasında kalır; onay düğmenin kendisinde gösterilir.
+        copied = true
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.5))
+            copied = false
+        }
     }
 }

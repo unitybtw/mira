@@ -81,7 +81,9 @@ tabs, the text I'm typing or the video I'm watching; keep tests short and close 
   - `Onboarding.swift`: the first-launch welcome and setup flow.
   - `Theme.swift`: metrics, glass (Liquid Glass) helpers, `PressableStyle`, `.tooltip(_:)`.
   - `ViewState.swift`: the property wrapper used instead of `@State` (see below).
-  - Others: `SettingsView`, `LibraryView`, `AIPanel`, `BoostPanel`, `SiteInfoPanel`, `ReaderView`, `MiniWindow`,
+  - `SettingsView` (window, `SettingsPane` list, search) + `SettingsPanes` (one `Form` per pane). Native components only:
+    `NavigationSplitView`, `List`, grouped `Form`; no custom backgrounds, so macOS supplies Liquid Glass itself.
+  - Others: `LibraryView`, `AIPanel`, `BoostPanel`, `SiteInfoPanel`, `ReaderView`, `MiniWindow`,
     `NewSpaceView`, `PasswordViews`, `WebPanelView`, `ShortcutsSheet`, `TabPreviewCard`, `TabSwitcher`, `ShareView`,
     `PermissionPrompt`, `WebViewContainer`.
 - `Resources/`: `Info.plist`, `Mira.entitlements` (camera, microphone, location), icons.

@@ -157,9 +157,7 @@ final class PasswordAutofill: NSObject {
     }
 
     static func openSettings() {
-        UserDefaults.standard.set("passwords", forKey: "mira.settings.pane")
-        NSApp.activate()
-        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        SettingsOpener.shared.open(pane: "passwords")
     }
 
     // MARK: Sayfa betiği

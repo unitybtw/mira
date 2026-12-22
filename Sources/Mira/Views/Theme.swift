@@ -378,6 +378,7 @@ struct GlassGroup<Content: View>: View {
 
 /// Kenar çubuğunun cam paneli: alanın renkleri camın arkasından süzülür.
 struct SidebarGlassPanel: ViewModifier {
+    @ObservedObject private var preferences = Preferences.shared
     let theme: SpaceTheme
     var isFloating = false
 

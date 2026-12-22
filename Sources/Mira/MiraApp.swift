@@ -17,10 +17,19 @@ struct MiraApp: App {
         .defaultSize(width: 1400, height: 900)
         .commands { BrowserCommands(store: store) }
 
-        Settings {
+        // `Settings` sahnesi pencereyi sabit boyutlu ve eski "tercihler" çubuğuyla açar, kenar çubuğunun genişliğini de
+        // yok sayar. Sıradan bir pencerede Apple'ın bugünkü bileşenleri eksiksiz çalışır.
+        Window("Settings", id: SettingsOpener.windowID) {
             SettingsView()
                 .environmentObject(store)
         }
+        .windowToolbarStyle(.unified)
+        .windowResizability(.contentMinSize)
+        .defaultSize(width: 800, height: 640)
+        .defaultPosition(.center)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
     }
 }
 
@@ -71,6 +80,10 @@ struct BrowserCommands: Commands {
     }
 
     var body: some Commands {
+        CommandGroup(replacing: .appSettings) {
+            Button("Settings…") { SettingsOpener.shared.open() }
+                .keyboardShortcut(",", modifiers: .command)
+        }
         CommandGroup(replacing: .newItem) {
             Button("New Tab") { store.showPalette(editCurrentTab: false) }
                 .keyboardShortcut("t")
@@ -168,6 +181,7 @@ struct BrowserCommands: Commands {
                 .disabled(activeTab?.displayURL == nil)
             Button("Passwords…") { PasswordAutofill.openSettings() }
                 .keyboardShortcut("k", modifiers: [.command, .option])
+            Button("Extensions…") { SettingsOpener.shared.open(pane: "extensions") }
             Button("Notes and Web Panels") { WebPanels.shared.toggle() }
                 .keyboardShortcut("p", modifiers: [.command, .option])
             Button("Add This Page as Web Panel") { WebPanels.shared.addCurrentPage() }

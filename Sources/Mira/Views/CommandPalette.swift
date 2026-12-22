@@ -322,8 +322,10 @@ struct CommandPalette: View {
         items.append(Item(id: "import-arc", kind: .action { Task { await store.importFromArc() } },
                           title: "Import from Arc…", subtitle: "Spaces, folders, pinned tabs and favorites",
                           icon: "square.and.arrow.down.on.square"))
+        items.append(Item(id: "get-extensions", kind: .action { SettingsOpener.shared.open(pane: "extensions") },
+                          title: "Get Extensions…", subtitle: "Search, add and update extensions", icon: "puzzlepiece.extension"))
         items.append(Item(id: "extensions", kind: .action { ExtensionManager.shared.chooseAndInstall() },
-                          title: "Load Extension…", icon: "puzzlepiece.extension"))
+                          title: "Load Extension from This Mac…", icon: "puzzlepiece.extension"))
         items.append(Item(id: "ai", kind: .action { AIAssistant.shared.show(.chat) },
                           title: "Chat with Mira AI", icon: "sparkles", hint: "⌘E"))
         items.append(Item(id: "agent", kind: .action { AIAssistant.shared.show(.agent) },

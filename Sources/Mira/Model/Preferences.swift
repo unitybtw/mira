@@ -43,14 +43,13 @@ enum ExternalLinkMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var name: String {
         switch self {
-        case .miniWindow: "In a mini window (like Little Arc)"
+        case .miniWindow: "In a mini window"
         case .newTab: "In a new tab"
-        case .peek: "In a preview (can become a tab)"
+        case .peek: "In a preview"
         }
     }
 }
 
-/// Açık / koyu görünüm; "System" macOS'un ayarını izler.
 /// Kenar çubuğunun görünümü: Arc'taki gibi pencereyle bütün ya da macOS 26'nın ayrı cam paneli.
 enum SidebarStyle: String, CaseIterable, Identifiable {
     case arc, glass
@@ -58,12 +57,13 @@ enum SidebarStyle: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var name: String {
         switch self {
-        case .arc: "Arc (blends with window)"
-        case .glass: "Liquid Glass panel"
+        case .arc: "Blended"
+        case .glass: "Glass"
         }
     }
 }
 
+/// Açık / koyu görünüm; "System" macOS'un ayarını izler.
 enum AppearanceMode: String, CaseIterable, Identifiable {
     case system, light, dark
 
@@ -109,7 +109,7 @@ final class Preferences: ObservableObject {
         didSet { defaults.set(preloadsTopResult, forKey: "mira.preloadsTopResult") }
     }
 
-    /// Sesli video oynayan sekmeden çıkınca videoyu PiP penceresine al.
+    /// Kenar çubuğu pencereyle bütün mü, ayrı cam panel mi.
     @Published var sidebarStyle: SidebarStyle {
         didSet { defaults.set(sidebarStyle.rawValue, forKey: "mira.sidebarStyle") }
     }
@@ -119,6 +119,7 @@ final class Preferences: ObservableObject {
         didSet { defaults.set(hasOnboarded, forKey: "mira.hasOnboarded") }
     }
 
+    /// Sesli video oynayan sekmeden çıkınca videoyu PiP penceresine al.
     @Published var autoPictureInPicture: Bool {
         didSet { defaults.set(autoPictureInPicture, forKey: "mira.autoPiP") }
     }

@@ -876,12 +876,9 @@ private struct ExtensionList: View {
                 ExtensionListRow(item: item) { perform(item) }
             }
             Divider().padding(.vertical, 4)
-            ExtensionListRow(title: "Load Extension…", systemImage: "plus") {
+            ExtensionListRow(title: "Get Extensions…", systemImage: "plus") {
                 close()
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(150))
-                    extensions.chooseAndInstall()
-                }
+                SettingsOpener.shared.open(pane: "extensions")
             }
         }
         .padding(6)
