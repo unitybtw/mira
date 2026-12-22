@@ -71,6 +71,7 @@ struct OnboardingView: View {
         .scaleEffect(closing ? 1.035 : 1)
         .opacity(closing ? 0 : 1)
         .onAppear {
+            store.hidePalette()
             spaceName = store.currentSpace.name
             spaceIcon = store.currentSpace.icon
             themeID = store.currentSpace.themeID
@@ -113,18 +114,21 @@ struct OnboardingView: View {
 
             Spacer(minLength: 20)
 
-            // İki sütunlu ana alan: solda adım kontrolleri, sağda canlı 1:1 Mira penceresi
-            HStack(alignment: .center, spacing: 48) {
+            // İki sütunlu ana alan: 800pt minimum pencere genişliğinde bile taşmayacak esnek yerleşim
+            HStack(alignment: .center, spacing: 32) {
                 ZStack(alignment: .topLeading) {
-                    stepContent(theme: theme)
+                    // Küçük pencerede ya da çok tarayıcı listelenince adım sığmazsa kaydırılır.
+                    ViewThatFits(in: .vertical) {
+                        stepContent(theme: theme)
+                        ScrollView { stepContent(theme: theme) }.scrollIndicators(.never)
+                    }
                         .id(step)
                         .transition(.asymmetric(
                             insertion: .offset(x: forward ? 34 : -34).combined(with: .opacity),
                             removal: .offset(x: forward ? -34 : 34).combined(with: .opacity)
                         ))
                 }
-                .frame(width: 400, alignment: .topLeading)
-                .frame(minHeight: 370, alignment: .topLeading)
+                .frame(minWidth: 320, idealWidth: 390, maxWidth: 410, minHeight: 370, alignment: .topLeading)
 
                 LiveMiraPreview(
                     theme: theme,
@@ -138,9 +142,9 @@ struct OnboardingView: View {
                     isDefault: isDefault,
                     triedPalette: triedPalette
                 )
-                .frame(width: 470, height: 340)
+                .frame(minWidth: 340, idealWidth: 460, maxWidth: 480, minHeight: 320, maxHeight: 340)
             }
-            .padding(.horizontal, 36)
+            .padding(.horizontal, 28)
 
             Spacer(minLength: 20)
 
@@ -205,7 +209,7 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 22) {
                 StepHeader(
                     title: "Search & privacy",
-                    detail: "Choose your default search engine. Mira blocks trackers locally and runs every script in an isolated WebKit world.",
+                    detail: "Choose your default search engine. Mira can also block ads and trackers.",
                     theme: theme
                 )
 
@@ -256,18 +260,16 @@ struct OnboardingView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Built-in Ad & Tracker Blocker")
                                 .font(.system(size: 13.5, weight: .semibold))
-                            Text(store.isBlockerEnabled ? "Active — blocks 210+ ad and tracker domains locally" : "Paused — you can turn this on per site anytime")
+                            Text(store.isBlockerEnabled ? "On for every site" : "Off. You can turn it on later in Settings.")
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(theme.secondaryForeground)
                         }
                         Spacer()
-                        Toggle("", isOn: Binding(
-                            get: { store.isBlockerEnabled },
-                            set: { _ in withAnimation(BrowserStore.snappy) { store.toggleBlocker() } }
-                        ))
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .controlSize(.small)
+                        Toggle("", isOn: .constant(store.isBlockerEnabled))
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                            .allowsHitTesting(false)
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 12)
@@ -364,7 +366,7 @@ struct OnboardingView: View {
                 VStack(spacing: 6) {
                     ShortcutHintRow(keys: "⌘S", label: "Toggle vertical sidebar", theme: theme)
                     ShortcutHintRow(keys: "⌃⇧=", label: "Open Split View side by side", theme: theme)
-                    ShortcutHintRow(keys: "⌘E", label: "Chat with local Mira AI", theme: theme)
+                    ShortcutHintRow(keys: "⌘E", label: "Ask Mira about a page", theme: theme)
                 }
                 .padding(.top, 4)
             }
@@ -393,7 +395,7 @@ struct OnboardingView: View {
                             .frame(width: isCurrent ? 24 : 7, height: 7)
                     }
                     .buttonStyle(.plain)
-                    .help(item.shortTitle)
+                    .tooltip(item.shortTitle)
                 }
             }
             .animation(BrowserStore.spring, value: step)
@@ -812,7 +814,7 @@ private struct SpaceIconPicker: View {
         }
         .menuStyle(.borderlessButton)
         .frame(width: 38, height: 38)
-        .help("Choose Space icon")
+        .tooltip("Choose Space icon")
     }
 }
 
@@ -837,7 +839,7 @@ private struct ThemeSwatchRow: View {
                         .scaleEffect(selected ? 1.08 : 1)
                 }
                 .buttonStyle(PressableStyle())
-                .help(item.name)
+                .tooltip(item.name)
             }
         }
     }
@@ -1006,7 +1008,7 @@ private struct LiveMiraPreview: View {
                 // Adres hapı
                 HStack(spacing: 5) {
                     Image(systemName: "lock.fill").font(.system(size: 7)).opacity(0.55)
-                    Text(step == .privacy ? searchEngine.name.lowercased() + ".com" : "github.com")
+                    Text(step == .privacy ? (searchEngine.url(for: "").host()?.replacingOccurrences(of: "www.", with: "") ?? "google.com") : "github.com")
                         .font(.system(size: 9))
                         .lineLimit(1)
                     Spacer()

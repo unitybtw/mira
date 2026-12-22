@@ -160,7 +160,7 @@ final class BrowserStore: ObservableObject {
         currentSpaceID = first.id
 
         restoreSession()
-        if tabs.isEmpty { showPalette(editCurrentTab: false) }
+        if tabs.isEmpty && Preferences.shared.hasOnboarded { showPalette(editCurrentTab: false) }
         DownloadManager.shared.store = self
         MediaCenter.shared.store = self
         ExtensionManager.shared.store = self
