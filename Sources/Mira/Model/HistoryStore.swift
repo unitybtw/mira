@@ -172,7 +172,11 @@ final class HistoryStore: ObservableObject {
             }
     }
 
+    /// Kullanıcı geçmişi sildi: kapatılan sekmelerin bellekteki gezinme geçmişi de unutulur.
+    var onErase: (() -> Void)?
+
     func clear() {
+        onErase?()
         objectWillChange.send()
         entries.removeAll()
         dropIndex()
@@ -200,6 +204,7 @@ final class HistoryStore: ObservableObject {
 
     /// Belli bir zamandan beri ziyaret edilenleri siler (son bir saat, bugün…).
     func remove(since date: Date) {
+        onErase?()
         objectWillChange.send()
         entries = entries.filter { $0.value.lastVisit < date }
         dropIndex()

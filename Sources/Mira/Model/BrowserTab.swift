@@ -5,7 +5,8 @@ import WebKit
 /// Tek bir sekme: kendi WKWebView'ini taşır ve durumunu SwiftUI'a yayınlar.
 @MainActor
 final class BrowserTab: NSObject, ObservableObject, Identifiable {
-    let id = UUID()
+    /// Kapatılıp geri getirilen sekme eski kimliğini korur; bölünmüş görünüm ve seçim böylece yerine oturur.
+    let id: UUID
     /// Sabit sekme kapatılınca bellek boşaltmak için yenisiyle değiştirilir.
     private(set) var webView: WKWebView
     weak var store: BrowserStore?
@@ -68,7 +69,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     /// Oturum geri yüklenirken sekme, seçilene kadar yüklenmez.
     private var pendingURL: URL?
+    /// Uyutulan ya da kapatılıp geri getirilen sekmenin geri/ileri geçmişi; sayfa yüklenirken uygulanır.
+    private var pendingState: Any?
     private var placeholderTitle: String?
+    /// Uyuyan ya da geri getirilen sayfa yükleniyor: yeni başlık gelene kadar sitenin adresi değil eski başlık görünür.
+    private var isWaking = false
     private var faviconHost: String?
     private var cancellables: Set<AnyCancellable> = []
 
@@ -90,6 +95,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     init(
+        id: UUID = UUID(),
         url: URL?,
         title: String? = nil,
         spaceID: UUID,
@@ -99,6 +105,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         configuration: WKWebViewConfiguration? = nil,
         store: BrowserStore?
     ) {
+        self.id = id
         self.isPinned = isPinned
         self.isFavorite = isFavorite
         self.spaceID = spaceID
@@ -162,7 +169,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     func load(_ url: URL) {
         pendingURL = nil
+        pendingState = nil
         isSleeping = false
+        isWaking = false
         // Aynı adres yeniden deneniyorsa hata ekranı sonuç belli olana kadar yerinde kalır.
         if let failure, failure.url != url { self.failure = nil }
         webView.load(URLRequest(url: url))
@@ -170,6 +179,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     private func fail(_ failure: PageFailure) {
         self.failure = failure
+        isWaking = false
         reader = nil
         cancelPermissionRequest()
         updateTitle(webView.title, webView.url)
@@ -202,7 +212,28 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     func loadIfNeeded() {
-        if let pendingURL { load(pendingURL) }
+        guard let target = pendingURL else { return }
+        guard let state = pendingState else { load(target); isWaking = true; return }
+        pendingURL = nil
+        pendingState = nil
+        isSleeping = false
+        isWaking = true
+        webView.interactionState = state
+        // Durum geri yüklenemediyse sayfa adresinden açılır.
+        if webView.url == nil { load(target); isWaking = true }
+    }
+
+    /// Geri/ileri geçmişi ve kaydırma yeri. Açılamayan sayfada son açılan sayfaya ait olduğundan verilmez.
+    var restorableState: Any? {
+        if pendingURL != nil { return pendingState }
+        return failure == nil && webView.url != nil && !isPrivate ? webView.interactionState : nil
+    }
+
+    /// Kapatılmış sekmenin bilgileri; sayfa seçilince yüklenir.
+    func adopt(_ closed: ClosedTab) {
+        pinnedURL = closed.pinnedURL
+        pendingState = closed.state
+        if favicon == nil { favicon = closed.favicon }
     }
 
     /// Arc'ta sabit sekmeyi kapatmak gibi: sekme listede kalır, sayfa bellekten atılır.
@@ -238,8 +269,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         let target = resetToPinnedURL ? (pinnedURL ?? displayURL) : (displayURL ?? pinnedURL)
         guard let target, isLoaded else { return }
         placeholderTitle = title
+        let state = resetToPinnedURL ? nil : restorableState
         replaceWebView()
         pendingURL = target
+        pendingState = state
         updateTitle(nil, nil)
     }
 
@@ -712,10 +745,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             next = failure.host
         } else if let pageTitle, !pageTitle.isEmpty {
             next = pageTitle
+        } else if isWaking || pendingURL != nil, let placeholderTitle, !placeholderTitle.isEmpty {
+            next = placeholderTitle
         } else if let host = pageURL?.host() {
             next = host
-        } else if pendingURL != nil, let placeholderTitle, !placeholderTitle.isEmpty {
-            next = placeholderTitle
         } else {
             next = pendingURL?.host() ?? "New Tab"
         }
@@ -773,6 +806,12 @@ extension BrowserTab: WKNavigationDelegate {
         decidePolicyFor navigationAction: WKNavigationAction,
         preferences: WKWebpagePreferences
     ) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
+        // Form gönderilmiş bir sayfa uyanırken form yeniden gönderilmez (çift sipariş gibi); sayfa adresinden açılır.
+        if isWaking, navigationAction.targetFrame?.isMainFrame == true, let url = navigationAction.request.url,
+           let method = navigationAction.request.httpMethod, method != "GET" {
+            Task { @MainActor [weak self] in self?.load(url) }
+            return (.cancel, preferences)
+        }
         let policy = policy(for: navigationAction)
         guard policy == .allow else { return (policy, preferences) }
         // Site ayarları: alt çerçeveler üst sayfanın ayarını izler; target="_blank" (targetFrame == nil) kaynak sekmeyi değiştirmez.
@@ -940,6 +979,10 @@ extension BrowserTab: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         if isMuted { MediaCenter.run("setMuted(true)", in: nil, of: webView) }
+        if isWaking {
+            isWaking = false
+            updateTitle(webView.title, webView.url)
+        }
         updateFaviconFromPage()
         // Önceden yüklenen sayfa açılana kadar geçmişe ve eklentilere bildirilmez (açılınca bildirilir).
         if isPrerender { return }

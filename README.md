@@ -54,6 +54,7 @@
 - **Split View** — Side-by-side browsing with a draggable divider, swap/expand controls, and session persistence.
 - **Link Routing (Air Traffic Control)** — Assign domains to Spaces so links opened from other apps automatically land in the right workspace.
 - **Command Palette (`⌘T` / `⌘L`)** — Address bar, live search suggestions, site shortcuts (`yt`, `w`, `gh`, …), calculator, unit converter, world clock, tab/bookmark/history search, and top-site preloading.
+- **Undo Close** — Closing several tabs, a group, or a pinned tab offers a one-click Undo. `⇧⌘T` brings tabs back to their old place, group, and split, with their back history and scroll position.
 - **Peek & Mini Mira** — Shift-click links to preview over the current page; external links open in a lightweight mini window.
 - **Clear Error Pages** — When a page can't open, Mira says why and what to do, and reopens it by itself once you're back online.
 - **Back/Forward History** — Hold or right-click the arrows to jump to any earlier page.

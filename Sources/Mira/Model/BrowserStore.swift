@@ -74,6 +74,9 @@ final class BrowserStore: ObservableObject {
 
     private var lastSelection: [UUID: UUID] = [:]
     private var toastTask: Task<Void, Never>?
+    /// Bu oturumda kapatılanlar, en yenisi sonda.
+    private var closedBatches: [ClosedBatch] = []
+    private var isRecordingClose = false
     private var keyMonitor: Any?
     private var archiveTimer: Timer?
     private var sleepTimer: Timer?
@@ -171,6 +174,7 @@ final class BrowserStore: ObservableObject {
         ExtensionManager.shared.store = self
         PageTranslator.shared.store = self
         AIAssistant.shared.store = self
+        HistoryStore.shared.onErase = { [weak self] in self?.closedBatches.removeAll() }
         WebPanels.shared.store = self
         PasswordAutofill.shared.store = self
         ExtensionManager.shared.loadInstalled()
@@ -279,6 +283,8 @@ final class BrowserStore: ObservableObject {
     func select(_ tab: BrowserTab) {
         withAnimation(Self.snappy) {
             if !tab.isFavorite, tab.spaceID != currentSpaceID {
+                // Alan değişirken orada en son açık olan sayfa bir anlığına seçilip boşuna yüklenmesin.
+                lastSelection[tab.spaceID] = tab.id
                 moveToSpace(tab.spaceID)
             }
             selectedID = tab.id
@@ -296,9 +302,53 @@ final class BrowserStore: ObservableObject {
         }
     }
 
+    /// Açık sekme bu listedeyse listede olmayan en yakın sekmeye geçer.
+    func leaveSelection(of list: [BrowserTab]) {
+        let ids = Set(list.map(\.id))
+        let partner = split.flatMap { pair in [pair.leading, pair.trailing].first { !ids.contains($0) } }
+        let leavesSplit = split.map { ids.contains($0.leading) || ids.contains($0.trailing) } ?? false
+        let isLeaving = selectedID.map(ids.contains) ?? false
+        let next = isLeaving ? ((leavesSplit ? partner : nil) ?? selectedTab.flatMap { nextSelection(replacing: $0, excluding: ids) }?.id) : nil
+        suppressesAutoPiP = true
+        withAnimation(Self.spring) {
+            if leavesSplit { split = nil }
+            if isLeaving { selectedID = next }
+        }
+        suppressesAutoPiP = false
+    }
+
+    /// Birden çok sekmeyi listeden tek adımda kaldırır; tek tek kaldırmak arayüzü her sekmede yeniden hesaplatıyordu.
+    /// Seçim daha önce `leaveSelection(of:)` ile kapananların dışına taşınmış olmalıdır.
+    private func removeTogether(_ list: [BrowserTab]) {
+        guard !list.isEmpty else { return }
+        addToArchive(list.filter { !$0.isPinned && !$0.isFavorite })
+        list.forEach {
+            $0.cancelPermissionRequest()
+            ExtensionManager.shared.didClose($0)
+        }
+        let ids = Set(list.map(\.id))
+        if let nowPlayingID, ids.contains(nowPlayingID) { self.nowPlayingID = nil }
+        withAnimation(Self.spring) {
+            tabs.removeAll { ids.contains($0.id) }
+            pruneEmptyGroups()
+        }
+        // Ses çalan ve kamera kullanan sayfalar hemen durur; ötekiler animasyon takılmasın diye sırayla boşaltılır.
+        let active = list.filter { $0.media != nil || $0.isCapturing }
+        active.forEach { $0.tearDown() }
+        let rest = list.filter { tab in !active.contains { $0 === tab } }
+        Task { @MainActor in
+            for tab in rest {
+                tab.tearDown()
+                try? await Task.sleep(for: .milliseconds(6))
+            }
+        }
+        scheduleSave()
+    }
+
     /// Sekmeyi listeden tamamen kaldırır.
     func remove(_ tab: BrowserTab) {
         guard tabs.contains(where: { $0.id == tab.id }) else { return }
+        if !isRecordingClose { recordClosing([tab]) { remove(tab) }; return }
         if !tab.isPinned && !tab.isFavorite { addToArchive(tab) }
         let fallback = selectedID == tab.id ? nextSelection(replacing: tab) : nil
         tab.stopLoading()
@@ -316,6 +366,13 @@ final class BrowserStore: ObservableObject {
         }
         tab.tearDown()
         scheduleSave()
+    }
+
+    /// Sabit sekmeyi ya da favoriyi listeden siler; bildirimden geri alınabilir.
+    func deletePinned(_ tab: BrowserTab) {
+        let name = tab.isFavorite ? "favorite" : "pinned tab"
+        let batch = recordClosing([tab]) { remove(tab) }
+        showToast("Deleted \(name)", icon: "trash", undoing: batch)
     }
 
     private func unload(_ tab: BrowserTab) {
@@ -338,10 +395,10 @@ final class BrowserStore: ObservableObject {
     }
 
     /// Kapatılan sekmenin yerine seçilecek komşu: önce açık (yüklü) sekmeler.
-    private func nextSelection(replacing tab: BrowserTab) -> BrowserTab? {
+    private func nextSelection(replacing tab: BrowserTab, excluding: Set<UUID> = []) -> BrowserTab? {
         let ordered = orderedTabs
         let index = ordered.firstIndex { $0.id == tab.id } ?? 0
-        let candidates = ordered.enumerated().filter { $0.element.id != tab.id }
+        let candidates = ordered.enumerated().filter { $0.element.id != tab.id && !excluding.contains($0.element.id) }
         let loaded = candidates.filter { $0.element.isLoaded }
         let pool = loaded.isEmpty ? candidates : loaded
         return pool.min { abs($0.offset - index) < abs($1.offset - index) }?.element
@@ -357,22 +414,125 @@ final class BrowserStore: ObservableObject {
         if let selectedTab { close(selectedTab) }
     }
 
+    /// Son kapatılan sekme ya da birlikte kapatılan sekmeler, eski yerlerine geri gelir.
     func reopenClosedTab() {
-        guard let entry = archive.first else { return }
-        restore(entry)
+        if let batch = closedBatches.popLast() {
+            reopen(batch, selecting: batch.selectedID ?? batch.tabs.first?.id)
+        } else if let entry = archive.first {
+            restore(entry)
+        }
+    }
+
+    var canReopenTab: Bool { !closedBatches.isEmpty || !archive.isEmpty }
+
+    /// ⇧⌘T'nin geri getireceği sekmenin başlığı; birden çoksa sayısı.
+    var reopenSubtitle: String? {
+        guard let batch = closedBatches.last else { return archive.first?.title }
+        return batch.tabs.count > 1 ? "\(batch.tabs.count) tabs" : batch.tabs.first?.title
+    }
+
+    /// Bildirimdeki "Undo".
+    func undoClosing(_ id: UUID) {
+        guard let index = closedBatches.firstIndex(where: { $0.id == id }) else { return }
+        let batch = closedBatches.remove(at: index)
+        reopen(batch, selecting: batch.selectedID)
+    }
+
+    /// Sekmeleri kapatmadan önce yerlerini kaydeder; içeride kapatılanların hepsi tek adımda geri alınır.
+    @discardableResult
+    private func recordClosing(_ list: [BrowserTab], _ close: () -> Void) -> ClosedBatch? {
+        let ids = Set(list.map(\.id))
+        let closed: [ClosedTab] = tabs.enumerated().compactMap { index, tab in
+            guard ids.contains(tab.id), !tab.isPrivate, let url = tab.displayURL, url.scheme != "about" else { return nil }
+            return ClosedTab(
+                id: tab.id, url: url, title: tab.title, favicon: tab.favicon, spaceID: tab.spaceID, index: index,
+                isPinned: tab.isPinned, isFavorite: tab.isFavorite, pinnedURL: tab.pinnedURL,
+                folderID: tab.folderID, groupID: tab.groupID, state: tab.restorableState
+            )
+        }
+        let groupIDs = Set(closed.compactMap(\.groupID))
+        let batch = ClosedBatch(
+            tabs: closed,
+            groups: groups.enumerated().filter { groupIDs.contains($0.element.id) }.map { ($0.offset, $0.element) },
+            split: split.flatMap { ids.contains($0.leading) || ids.contains($0.trailing) ? $0 : nil },
+            selectedID: selectedID.flatMap { id in closed.contains { $0.id == id } ? id : nil }
+        )
+        isRecordingClose = true
+        close()
+        isRecordingClose = false
+        guard !closed.isEmpty else { return nil }
+        closedBatches.append(batch)
+        if closedBatches.count > 25 { closedBatches.removeFirst() }
+        return batch
+    }
+
+    private func reopen(_ batch: ClosedBatch, selecting target: UUID?) {
+        let spaceIDs = Set(spaces.map(\.id))
+        let folderIDs = Set(folders.map(\.id))
+        let open = Set(tabs.map(\.id))
+        let returning = batch.groups.filter { saved in
+            spaceIDs.contains(saved.group.spaceID) && !groups.contains { $0.id == saved.group.id }
+        }
+        let groupIDs = Set(groups.map(\.id)).union(returning.map(\.group.id))
+        let revived: [(index: Int, tab: BrowserTab)] = batch.tabs.filter { !open.contains($0.id) }.map { closed in
+            let tab = BrowserTab(
+                id: closed.id, url: closed.url, title: closed.title,
+                spaceID: spaceIDs.contains(closed.spaceID) ? closed.spaceID : currentSpaceID,
+                isPinned: closed.isPinned, isFavorite: closed.isFavorite, loadImmediately: false, store: self
+            )
+            tab.adopt(closed)
+            tab.folderID = closed.folderID.flatMap { folderIDs.contains($0) ? $0 : nil }
+            tab.groupID = closed.groupID.flatMap { groupIDs.contains($0) ? $0 : nil }
+            return (closed.index, tab)
+        }
+        guard !revived.isEmpty else { return }
+        if target != nil, peekTab != nil { closePeek() }
+        withAnimation(Self.spring) {
+            for saved in returning { groups.insert(saved.group, at: min(saved.index, groups.count)) }
+            for item in revived { tabs.insert(item.tab, at: min(item.index, tabs.count)) }
+            if let pair = batch.split, split == nil,
+               let leading = tabs.first(where: { $0.id == pair.leading }), let trailing = tabs.first(where: { $0.id == pair.trailing }),
+               leading.isFavorite || trailing.isFavorite || leading.spaceID == trailing.spaceID {
+                split = pair
+            }
+            if toast?.action == .undoClosing(batch.id) { toast = nil }
+        }
+        revived.forEach { ExtensionManager.shared.didOpen($0.tab) }
+        let urls = Set(batch.tabs.map(\.url))
+        archive.removeAll { urls.contains($0.url) }
+        if let tab = tabs.first(where: { $0.id == target }) { select(tab) }
+        scheduleSave()
     }
 
     // MARK: - Arşiv
 
-    private func addToArchive(_ tab: BrowserTab) {
-        guard !tab.isPrivate, let url = tab.displayURL, ["http", "https"].contains(url.scheme ?? "") else { return }
-        archive.removeAll { $0.url == url }
-        archive.insert(ArchivedTab(url: url, title: tab.title, spaceID: tab.spaceID, date: Date()), at: 0)
-        if archive.count > 300 { archive.removeLast(archive.count - 300) }
+    private func addToArchive(_ tab: BrowserTab) { addToArchive([tab]) }
+
+    private func addToArchive(_ list: [BrowserTab]) {
+        var entries: [ArchivedTab] = []
+        var urls: Set<URL> = []
+        // Sonra gelen sekme en üste yazılır.
+        for tab in list.reversed() {
+            guard !tab.isPrivate, let url = tab.displayURL, ["http", "https"].contains(url.scheme ?? ""),
+                  urls.insert(url).inserted else { continue }
+            entries.append(ArchivedTab(url: url, title: tab.title, spaceID: tab.spaceID, date: Date()))
+        }
+        guard !entries.isEmpty else { return }
+        archive = Array((entries + archive.filter { !urls.contains($0.url) }).prefix(300))
     }
 
     func restore(_ entry: ArchivedTab) {
         archive.removeAll { $0.id == entry.id }
+        // Bu oturumda kapatıldıysa eski yerine ve gezinme geçmişine kavuşur.
+        if let index = closedBatches.lastIndex(where: { $0.tabs.contains { $0.url == entry.url && $0.spaceID == entry.spaceID } }),
+           let position = closedBatches[index].tabs.firstIndex(where: { $0.url == entry.url && $0.spaceID == entry.spaceID }) {
+            var single = closedBatches[index]
+            let closed = closedBatches[index].tabs.remove(at: position)
+            single.tabs = [closed]
+            if closedBatches[index].tabs.isEmpty { closedBatches.remove(at: index) }
+            reopen(single, selecting: closed.id)
+            return
+        }
         if spaces.contains(where: { $0.id == entry.spaceID }), entry.spaceID != currentSpaceID {
             switchToSpace(entry.spaceID)
         }
@@ -381,12 +541,19 @@ final class BrowserStore: ObservableObject {
 
     func removeFromArchive(_ entry: ArchivedTab) {
         withAnimation(Self.snappy) { archive.removeAll { $0.id == entry.id } }
+        forgetClosed { $0.url == entry.url }
         scheduleSave()
     }
 
     func clearArchive() {
         withAnimation(Self.snappy) { archive.removeAll() }
+        closedBatches.removeAll()
         scheduleSave()
+    }
+
+    private func forgetClosed(where matches: (ClosedTab) -> Bool) {
+        for index in closedBatches.indices { closedBatches[index].tabs.removeAll(where: matches) }
+        closedBatches.removeAll { $0.tabs.isEmpty }
     }
 
     /// Bellek Tasarrufu: ayarda belirtilen süredir görünmeyen sekmeleri uyutur.
@@ -434,7 +601,7 @@ final class BrowserStore: ObservableObject {
                 && $0.id != AIPresence.shared.agentTabID && $0 !== peekTab
         }
         guard !stale.isEmpty else { return }
-        stale.forEach(addToArchive)
+        addToArchive(stale)
         stale.forEach { ExtensionManager.shared.didClose($0) }
         let ids = Set(stale.map(\.id))
         withAnimation(Self.spring) {
@@ -476,30 +643,23 @@ final class BrowserStore: ObservableObject {
             showToast("No duplicate tabs", icon: "checkmark.circle")
             return
         }
-        duplicates.forEach(remove)
+        let batch = recordClosing(duplicates) {
+            leaveSelection(of: duplicates)
+            removeTogether(duplicates)
+        }
         showToast(duplicates.count == 1 ? "Closed 1 duplicate tab" : "Closed \(duplicates.count) duplicate tabs",
-                  icon: "square.on.square.dashed")
+                  icon: "square.on.square.dashed", undoing: batch)
     }
 
     /// Bu alandaki sabitlenmemiş sekmeleri kapatır (Arc'taki "Temizle").
     func clearTodayTabs() {
         let today = todayTabs
         guard !today.isEmpty else { return }
-        today.forEach(addToArchive)
-        today.forEach { ExtensionManager.shared.didClose($0) }
-        let ids = Set(today.map(\.id))
-        withAnimation(Self.spring) {
-            if let split, ids.contains(split.leading) || ids.contains(split.trailing) { self.split = nil }
-            tabs.removeAll { ids.contains($0.id) }
-            groups.removeAll { $0.spaceID == currentSpaceID }
-            if let selectedID, ids.contains(selectedID) {
-                let candidates = pinnedTabs + favoriteTabs
-                self.selectedID = (candidates.first(where: \.isLoaded) ?? candidates.first)?.id
-            }
+        let batch = recordClosing(today) {
+            leaveSelection(of: today)
+            removeTogether(today)
         }
-        if let nowPlayingID, ids.contains(nowPlayingID) { self.nowPlayingID = nil }
-        today.forEach { $0.tearDown() }
-        scheduleSave()
+        showToast(today.count == 1 ? "Closed 1 tab" : "Closed \(today.count) tabs", icon: "arrow.down.circle", undoing: batch)
     }
 
     func togglePin(_ tab: BrowserTab) {
@@ -929,8 +1089,12 @@ final class BrowserStore: ObservableObject {
     func closeGroup(_ id: UUID) {
         guard let group = groups.first(where: { $0.id == id }) else { return }
         let members = tabs(in: group)
-        members.forEach(remove)
-        withAnimation(Self.spring) { groups.removeAll { $0.id == id } }
+        let batch = recordClosing(members) {
+            leaveSelection(of: members)
+            removeTogether(members)
+            withAnimation(Self.spring) { groups.removeAll { $0.id == id } }
+        }
+        showToast("Closed \(group.name)", icon: "xmark.square", undoing: batch)
         scheduleSave()
     }
 
@@ -1087,6 +1251,7 @@ final class BrowserStore: ObservableObject {
         }
         if let nowPlayingID, removedIDs.contains(nowPlayingID) { self.nowPlayingID = nil }
         removed.forEach { $0.tearDown() }
+        forgetClosed { !$0.isFavorite && $0.spaceID == id }
         if wasIsolated {
             dataStores[id] = nil
             // Sayfalar kapandıktan sonra alanın çerez ve verilerini sil.
@@ -1465,11 +1630,27 @@ final class BrowserStore: ObservableObject {
 
     // MARK: - Bildirimler
 
-    func showToast(_ message: String, icon: String) {
+    /// `undoing` verilirse bildirimde "Undo" düğmesi çıkar ve bildirim daha uzun durur.
+    func showToast(_ message: String, icon: String, undoing batch: ClosedBatch? = nil) {
+        withAnimation(Self.snappy) { toast = Toast(message: message, icon: icon, action: batch.map { .undoClosing($0.id) }) }
+        dismissToast(after: batch == nil ? 1.8 : 6)
+    }
+
+    func perform(_ action: Toast.Action) {
+        switch action {
+        case .undoClosing(let id): undoClosing(id)
+        }
+    }
+
+    /// Fare "Undo" bildiriminin üstündeyken bildirim kaybolmaz.
+    func holdToast(_ isHeld: Bool) {
+        if isHeld { toastTask?.cancel() } else if toast != nil { dismissToast(after: 2) }
+    }
+
+    private func dismissToast(after seconds: Double) {
         toastTask?.cancel()
-        withAnimation(Self.snappy) { toast = Toast(message: message, icon: icon) }
         toastTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1.8))
+            try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.25)) { self?.toast = nil }
         }
@@ -2154,6 +2335,19 @@ struct Toast: Equatable, Identifiable {
     let id = UUID()
     let message: String
     let icon: String
+    /// Bildirimdeki düğme.
+    var action: Action?
+
+    enum Action: Equatable {
+        /// Kapatılan sekmeleri geri getirir.
+        case undoClosing(UUID)
+
+        var title: String {
+            switch self {
+            case .undoClosing: "Undo"
+            }
+        }
+    }
 }
 
 enum SplitSide: Equatable {

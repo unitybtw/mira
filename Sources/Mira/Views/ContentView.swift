@@ -296,7 +296,9 @@ private struct PeekButton: View {
 
 /// Alttan kısa süreliğine beliren bildirim (bağlantı kopyalandı, indirildi…).
 struct ToastView: View {
+    @EnvironmentObject private var store: BrowserStore
     let toast: Toast
+    @ViewState private var isActionHovered = false
 
     var body: some View {
         HStack(spacing: 7) {
@@ -305,16 +307,31 @@ struct ToastView: View {
             Text(toast.message)
                 .font(.system(size: 12.5, weight: .medium))
                 .lineLimit(1)
+            if let action = toast.action {
+                Button { store.perform(action) } label: {
+                    Text(action.title)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .padding(.horizontal, 11)
+                        .frame(height: 24)
+                        .background(.white.opacity(isActionHovered ? 0.3 : 0.18), in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .onHover { hovering in withAnimation(.easeOut(duration: 0.12)) { isActionHovered = hovering } }
+                .padding(.leading, 5)
+            }
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 16)
+        .padding(.leading, 16)
+        .padding(.trailing, toast.action == nil ? 16 : 5)
         .frame(height: 34)
         // Beyaz sayfanın üstünde de okunsun: cam tek başına fazla açılıyor.
         .background(.black.opacity(0.45), in: Capsule())
         .glassCapsule(tint: .black.opacity(Theme.usesGlass ? 0.55 : 0))
         .environment(\.colorScheme, .dark)
+        .onHover { if toast.action != nil { store.holdToast($0) } }
         .frame(maxWidth: 420)
-        .allowsHitTesting(false)
+        .allowsHitTesting(toast.action != nil)
     }
 }
 

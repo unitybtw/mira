@@ -1278,7 +1278,7 @@ private struct TabContextMenu: View {
             if tab.isLoaded {
                 Button("Close Page") { store.close(tab) }
             }
-            Button(tab.isFavorite ? "Delete Favorite" : "Delete Pinned Tab") { store.remove(tab) }
+            Button(tab.isFavorite ? "Delete Favorite" : "Delete Pinned Tab") { store.deletePinned(tab) }
         } else {
             Button("Close") { store.close(tab) }
         }
