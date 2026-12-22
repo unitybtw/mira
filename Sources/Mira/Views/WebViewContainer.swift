@@ -99,6 +99,34 @@ private struct LoadingBar: View {
     }
 }
 
+/// Kart genişlerken (panel ya da kenar çubuğu kapanırken) WebKit yeni açılan şeridi bir iki kare geç çiziyor;
+/// o sırada görünen beyaz zemin yerine sayfanın kendi arka plan rengi kullanılır.
+private final class PageContainer: NSView {
+    private static let setBackground = NSSelectorFromString("_setBackgroundColor:")
+    private var lastMatch = Date.distantPast
+
+    override func setFrameSize(_ newSize: NSSize) {
+        if newSize.width > frame.width || newSize.height > frame.height { matchPageBackground() }
+        super.setFrameSize(newSize)
+    }
+
+    private func matchPageBackground() {
+        // Animasyon boyunca her karede değil, hareketin başında bir kez.
+        let now = Date()
+        defer { lastMatch = now }
+        guard now.timeIntervalSince(lastMatch) > 0.25,
+              let webView = subviews.first as? WKWebView, webView.responds(to: Self.setBackground) else { return }
+        // Renk yalnızca üzerine yazılan değer kaldırılınca okunabiliyor; okunur okunmaz geri konur.
+        let override = webView.underPageBackgroundColor
+        webView.underPageBackgroundColor = nil
+        let pageColor = webView.underPageBackgroundColor
+        webView.underPageBackgroundColor = override
+        if let pageColor, pageColor.alphaComponent == 1 {
+            webView.perform(Self.setBackground, with: pageColor)
+        }
+    }
+}
+
 private struct WebViewRepresentable: NSViewRepresentable {
     let webView: WKWebView
     let shouldFocus: Bool
@@ -113,7 +141,7 @@ private struct WebViewRepresentable: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> NSView {
-        let container = NSView()
+        let container = PageContainer()
         container.wantsLayer = true
         container.layer?.cornerRadius = Theme.cardRadius
         container.layer?.cornerCurve = .continuous

@@ -39,22 +39,24 @@ struct ContentView: View {
                     .padding(.vertical, Theme.cardInset)
                     .padding(.trailing, Theme.cardInset)
                     .padding(.leading, store.isSidebarVisible ? Theme.panelInset : Theme.cardInset)
-                if assistant.isVisible {
-                    AIPanel()
-                        .frame(width: 372)
-                        .padding(.vertical, Theme.cardInset)
-                        .padding(.trailing, Theme.cardInset)
-                        .transition(.asymmetric(
-                            insertion: .move(edge: .trailing).combined(with: .opacity).combined(with: .scale(scale: 0.98, anchor: .trailing)),
-                            removal: .move(edge: .trailing).combined(with: .opacity)))
-                } else if sidePanels.isVisible {
-                    SidePanelView()
-                        .frame(width: sidePanels.activePanel?.isMobile == false ? 460 : 390)
-                        .padding(.vertical, Theme.cardInset)
-                        .padding(.trailing, Theme.cardInset)
-                        .transition(.asymmetric(
-                            insertion: .move(edge: .trailing).combined(with: .opacity).combined(with: .scale(scale: 0.98, anchor: .trailing)),
-                            removal: .move(edge: .trailing).combined(with: .opacity)))
+                // Sağda tek yuva var: Mira AI ile paneller arasında geçerken yuva yerinde kalır, yalnızca içi değişir.
+                // Ayrı ayrı girip çıkarken aralarında boşluk açılıyordu.
+                if assistant.isVisible || sidePanels.isVisible {
+                    ZStack {
+                        if assistant.isVisible {
+                            AIPanel().transition(.opacity)
+                        } else {
+                            SidePanelView().transition(.opacity)
+                        }
+                    }
+                    .frame(width: rightPanelWidth)
+                    // İçerik değişirken panel saydamlaşmasın; kayarken de içi panelle tek parça hareket etsin.
+                    .background(store.theme.isLight ? Color(white: 0.985) : Color(white: 0.12),
+                                in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+                    .geometryGroup()
+                    .padding(.vertical, Theme.cardInset)
+                    .padding(.trailing, Theme.cardInset)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
             .animation(BrowserStore.spring, value: preferences.sidebarStyle)
@@ -125,6 +127,11 @@ struct ContentView: View {
             Preferences.shared.syncAppIcon()
         }
         .onChange(of: store.isSidebarVisible) { isPeekingSidebar = false }
+    }
+
+    private var rightPanelWidth: CGFloat {
+        if assistant.isVisible { return 372 }
+        return sidePanels.activePanel?.isMobile == false ? 460 : 390
     }
 
     /// Kenar çubuğunda bir sekmenin üzerinde beklenince yanında beliren önizleme kartı.
