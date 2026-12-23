@@ -114,6 +114,11 @@ final class Preferences: ObservableObject {
         didSet { defaults.set(sidebarStyle.rawValue, forKey: "mira.sidebarStyle") }
     }
 
+    /// http adresleri önce şifreli olarak açılmayı denesin mi.
+    @Published var upgradesToHTTPS: Bool {
+        didSet { defaults.set(upgradesToHTTPS, forKey: "mira.upgradesToHTTPS") }
+    }
+
     /// Kopyalanan ve paylaşılan bağlantılardan takip parçaları (utm_…, fbclid) çıkarılsın mı.
     @Published var cleansCopiedLinks: Bool {
         didSet { defaults.set(cleansCopiedLinks, forKey: "mira.cleansCopiedLinks") }
@@ -197,6 +202,7 @@ final class Preferences: ObservableObject {
         archiveAfterHours = defaults.object(forKey: "mira.archiveAfterHours") as? Int ?? 12
         sleepAfterMinutes = defaults.object(forKey: "mira.sleepAfterMinutes") as? Int ?? 30
         preloadsTopResult = defaults.object(forKey: "mira.preloadsTopResult") as? Bool ?? true
+        upgradesToHTTPS = defaults.object(forKey: "mira.upgradesToHTTPS") as? Bool ?? true
         cleansCopiedLinks = defaults.object(forKey: "mira.cleansCopiedLinks") as? Bool ?? true
         autoPictureInPicture = defaults.object(forKey: "mira.autoPiP") as? Bool ?? true
         sidebarStyle = SidebarStyle(rawValue: defaults.string(forKey: "mira.sidebarStyle") ?? "") ?? .arc

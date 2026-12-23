@@ -75,7 +75,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .appearance: ["Light and dark mode", "Sidebar style"]
         case .translation: ["Translation language", "Translate button", "Always translated languages"]
         case .ai: ["Model provider", "Apple Intelligence", "Ollama", "LM Studio", "Agent confirmations", "Agent steps"]
-        case .privacy: ["Clear history", "Delete cookies and website data"]
+        case .privacy: ["Clear history", "Delete cookies and website data", "Encrypted connections (HTTPS)", "Remove trackers from links"]
         case .passwords: ["Offer to save passwords", "Saved passwords", "Import passwords", "Never saved sites"]
         case .blocker: ["Block ads", "Block trackers", "Hide cookie banners", "Skip YouTube ads"]
         case .sites: ["Camera", "Microphone", "Location", "Automatic downloads", "Pop-ups", "JavaScript", "Zoom", "Reset website settings"]

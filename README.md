@@ -66,6 +66,7 @@
 - **Private Windows (`⇧⌘N`)** — Ephemeral non-persistent data store; nothing is written to history, session, archive, or favicon cache.
 - **Pop-up Blocker** — Pages can't open windows without a click, and one click opens one window. Allow a site from the notice or the lock icon.
 - **Download Guard** — A page gets one download without asking; more need a click or your permission, including through pop-ups.
+- **HTTPS First** — `http://` pages open over HTTPS when the site supports it, and fall back when it doesn't (optional).
 - **Honest Address Bar** — A page can't show another site's address before that site has answered, and long hosts keep their real ending visible.
 - **Site Info Panel** — TLS security info, camera/microphone/location/screen-share permissions, per-site JavaScript and blocker toggles, zoom level, and site data clearing.
 - **Password Vault (`⌥⌘K`)** — AES-GCM encrypted local vault with the key stored in Keychain, Touch ID autofill, strong password generator, and CSV import (Apple Passwords / Chrome / Safari). Passwords are matched with macOS's public suffix list, so shops or pages that only share a host (such as `*.myshopify.com`) never see each other's.

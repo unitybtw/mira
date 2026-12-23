@@ -936,7 +936,13 @@ extension BrowserTab: WKNavigationDelegate {
         guard policy == .allow else { return (policy, preferences) }
         // Site ayarları: alt çerçeveler üst sayfanın ayarını izler; target="_blank" (targetFrame == nil) kaynak sekmeyi değiştirmez.
         let isExistingMainFrame = navigationAction.targetFrame?.isMainFrame == true
-        let host = isExistingMainFrame ? navigationAction.request.url?.host() : webView.url?.host()
+        let host = isExistingMainFrame ? navigationAction.request.url?.host() : webView.committedURL?.host()
+        // Yalnızca GET: yanıt vermeyen bir forma ikinci kez göndermek siparişi iki kez verebilir.
+        if isExistingMainFrame, navigationAction.request.httpMethod ?? "GET" == "GET",
+           Preferences.shared.upgradesToHTTPS, let host, !URLInput.isLocalHost(host) {
+            // Şifreli sürümü olmayan sitede WebKit kendiliğinden http'ye döner.
+            preferences.preferredHTTPSNavigationPolicy = .automaticFallbackToHTTP
+        }
         if let host {
             preferences.allowsContentJavaScript = SitePermissions.shared.isJavaScriptEnabled(for: host)
             if isExistingMainFrame {

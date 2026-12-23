@@ -50,8 +50,10 @@ enum URLInput {
         return parts.count == 4 && parts.allSatisfy { UInt8($0) != nil }
     }
 
-    private static func isLocalHost(_ host: String) -> Bool {
-        if host == "localhost" || host.hasSuffix(".local") { return true }
+    /// Bu Mac'teki ya da yerel ağdaki aygıtlar; çoğunun şifreli sürümü yoktur.
+    static func isLocalHost(_ raw: String) -> Bool {
+        let host = raw.lowercased()
+        if !host.contains(".") || host.hasSuffix(".local") || host.hasSuffix(".localhost") { return true }
         let parts = host.split(separator: ".").compactMap { Int($0) }
         guard parts.count == 4 else { return false }
         return parts[0] == 127 || parts[0] == 10

@@ -585,6 +585,10 @@ struct PrivacySettings: View {
             }
 
             Section {
+                Toggle(isOn: $preferences.upgradesToHTTPS) {
+                    Text("Use encrypted connections when possible")
+                    Text("Opens http links over https first, and falls back if the site doesn't support it")
+                }
                 Toggle(isOn: $preferences.cleansCopiedLinks) {
                     Text("Remove trackers from copied links")
                     Text("Drops parts like utm_source and fbclid when you copy or share a link")
