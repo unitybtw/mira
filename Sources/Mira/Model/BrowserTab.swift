@@ -866,8 +866,7 @@ extension BrowserTab: WKNavigationDelegate {
 
         // zoommtg:, facetime:, tel:, mailto:… web dışı bağlantılar Mac'teki uygulamada açılır; önce sorulur.
         if let url = navigationAction.request.url, let scheme = url.scheme?.lowercased(), !Self.webSchemes.contains(scheme) {
-            openExternally(url, isLinkClick: navigationAction.navigationType == .linkActivated,
-                           isMainFrame: navigationAction.targetFrame?.isMainFrame ?? true)
+            openExternally(url, from: navigationAction)
             return .cancel
         }
 
@@ -1198,15 +1197,19 @@ extension BrowserTab: WKUIDelegate {
         return result.text
     }
 
-    /// Web dışı bir bağlantıyı Mac'teki uygulamasında açar. Sayfa kendiliğinden (tıklamasız) ya da
-    /// bir reklam çerçevesinden uygulama açamaz; her açılış kullanıcıya sorulur (mailto tıklaması hariç).
-    private func openExternally(_ url: URL, isLinkClick: Bool, isMainFrame: Bool) {
-        guard isLinkClick || isMainFrame else { return }
+    /// Web dışı bir bağlantıyı Mac'teki uygulamasında açar. Reklam çerçevesi tıklama olmadan uygulama açamaz;
+    /// her açılış kullanıcıya sorulur (mailto tıklaması hariç).
+    private func openExternally(_ url: URL, from action: WKNavigationAction) {
+        let isClick = SiteIdentity.isUserInitiated(action) && action.navigationType == .linkActivated
+        guard isClick || action.sourceFrame.isMainFrame else { return }
         guard let appURL = NSWorkspace.shared.urlForApplication(toOpen: url) else {
-            if isLinkClick { store?.showToast("No app can open this link", icon: "exclamationmark.triangle") }
+            if isClick { store?.showToast("No app can open this link", icon: "exclamationmark.triangle") }
             return
         }
-        if url.scheme?.lowercased() == "mailto", isLinkClick {
+        if url.scheme?.lowercased() == "mailto", isClick {
+            // Bir tıklama tek bir mesaj penceresi açar.
+            guard Date().timeIntervalSince(lastExternalPrompt) > 1 else { return }
+            lastExternalPrompt = Date()
             NSWorkspace.shared.open(url)
             return
         }
@@ -1214,15 +1217,23 @@ extension BrowserTab: WKUIDelegate {
         guard Date().timeIntervalSince(lastExternalPrompt) > 3, let window = webView.window, window.attachedSheet == nil else { return }
         lastExternalPrompt = Date()
         let appName = FileManager.default.displayName(atPath: appURL.path).replacingOccurrences(of: ".app", with: "")
-        let host = webView.url?.host() ?? "This page"
+        // Soruyu gerçekten soran çerçevenin adı yazar; gömülü bir reklam sitenin adını kullanamaz.
+        let host = SiteIdentity.host(of: action.sourceFrame, origin: action.sourceFrame.securityOrigin, in: webView)
         let alert = NSAlert()
-        alert.messageText = "\(host) wants to open “\(appName)”"
+        alert.messageText = "\(host.map { $0.isEmpty ? "This page" : $0 } ?? "An embedded page") wants to open “\(appName)”"
         alert.informativeText = "Link: \(url.absoluteString.prefix(120))"
         alert.icon = NSWorkspace.shared.icon(forFile: appURL.path)
-        alert.addButton(withTitle: "Open")
-        alert.addButton(withTitle: "Cancel")
-        alert.buttons.last?.keyEquivalent = "\u{1b}"
-        alert.beginSheetModal(for: window) { response in
+        let open = alert.addButton(withTitle: "Open")
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        // Sayfada yazarken ya da çift tıklarken çıkan soru yanlışlıkla onaylanmasın.
+        open.keyEquivalent = ""
+        open.isEnabled = false
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(600))
+            open.isEnabled = true
+        }
+        alert.beginSheetModal(for: window) { [weak self] response in
+            self?.lastExternalPrompt = Date()
             if response == .alertFirstButtonReturn { NSWorkspace.shared.open(url) }
         }
     }
