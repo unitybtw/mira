@@ -731,6 +731,14 @@ final class BrowserStore: ObservableObject {
         showToast(today.count == 1 ? "Closed 1 tab" : "Closed \(today.count) tabs", icon: "arrow.down.circle", undoing: batch)
     }
 
+    /// Sürüklenen sabit sekmenin baştaki ev adresi: sürüklerken "bugün" bölümünden geçmek onu unutturmaz.
+    private var draggedHome: (tabID: UUID, url: URL)?
+
+    /// Sabitlenen sekmenin döneceği adres. Zaten sabit ya da favori olan sekme, o an başka sayfada olsa da evini korur.
+    private func homeURL(of tab: BrowserTab) -> URL? {
+        tab.pinnedURL ?? (draggedHome?.tabID == tab.id ? draggedHome?.url : nil) ?? tab.displayURL
+    }
+
     func togglePin(_ tab: BrowserTab) {
         withAnimation(Self.spring) {
             objectWillChange.send()
@@ -741,7 +749,7 @@ final class BrowserStore: ObservableObject {
             } else {
                 tab.isPinned.toggle()
             }
-            tab.pinnedURL = tab.isPinned ? tab.displayURL : nil
+            tab.pinnedURL = tab.isPinned ? homeURL(of: tab) : nil
             if !tab.isPinned { tab.folderID = nil }
             if tab.isPinned { tab.groupID = nil; pruneEmptyGroups() }
         }
@@ -760,7 +768,7 @@ final class BrowserStore: ObservableObject {
             tab.folderID = nil
             tab.groupID = nil
             tab.spaceID = currentSpaceID
-            tab.pinnedURL = pinned ? tab.displayURL : nil
+            tab.pinnedURL = pinned ? homeURL(of: tab) : nil
             pruneEmptyGroups()
             // Bölümün sonuna (sabit) ya da başına (bugün) taşı.
             if let index = tabs.firstIndex(where: { $0.id == tab.id }) {
@@ -785,7 +793,7 @@ final class BrowserStore: ObservableObject {
             tab.folderID = nil
             tab.groupID = nil
             if !tab.isFavorite { tab.spaceID = currentSpaceID }
-            tab.pinnedURL = tab.isFavorite || tab.isPinned ? (tab.pinnedURL ?? tab.displayURL) : nil
+            tab.pinnedURL = tab.isFavorite || tab.isPinned ? homeURL(of: tab) : nil
             pruneEmptyGroups()
         }
         ensureDataStore(for: tab)
@@ -808,7 +816,7 @@ final class BrowserStore: ObservableObject {
                 objectWillChange.send()
                 dragged.isFavorite = target.isFavorite
                 dragged.isPinned = target.isPinned
-                dragged.pinnedURL = dragged.isFavorite || dragged.isPinned ? dragged.displayURL : nil
+                dragged.pinnedURL = dragged.isFavorite || dragged.isPinned ? homeURL(of: dragged) : nil
             }
             dragged.folderID = target.folderID
             dragged.groupID = target.groupID
@@ -1016,7 +1024,7 @@ final class BrowserStore: ObservableObject {
         guard let folder = folders.first(where: { $0.id == id }) else { return }
         withAnimation(Self.snappy) {
             objectWillChange.send()
-            if !tab.isPinned || tab.isFavorite { tab.pinnedURL = tab.displayURL }
+            tab.pinnedURL = homeURL(of: tab)
             tab.isFavorite = false
             tab.isPinned = true
             tab.spaceID = folder.spaceID
@@ -1290,6 +1298,7 @@ final class BrowserStore: ObservableObject {
         withAnimation(Self.spring) {
             objectWillChange.send()
             tab.isFavorite = false
+            if !tab.isPinned { tab.pinnedURL = nil }
             tab.folderID = nil
             tab.groupID = nil
             tab.spaceID = id
@@ -1959,8 +1968,10 @@ final class BrowserStore: ObservableObject {
         didSet {
             // Sürükleme başlarken sekme önizleme kartı kapanır.
             if let draggingTabID, oldValue == nil {
+                draggedHome = draggingTab?.pinnedURL.map { (draggingTabID, $0) }
                 if markedIDs.contains(draggingTabID) { dragOrder = markedTabs.map(\.id) } else { clearMarks() }
             }
+            if draggingTabID == nil { draggedHome = nil }
             if draggingTabID != nil, tabHover != nil { tabHoverEndTask?.cancel(); tabHover = nil }
         }
     }
