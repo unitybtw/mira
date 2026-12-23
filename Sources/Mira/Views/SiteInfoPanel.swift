@@ -109,6 +109,7 @@ struct SiteInfoPanel: View {
                 VStack(alignment: .leading, spacing: 14) {
                     tiles
                     popupRow
+                    downloadRow
                     zoomRow
                     actionRows
                     if needsReload {
@@ -196,7 +197,7 @@ struct SiteInfoPanel: View {
     private var tiles: some View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)
         return LazyVGrid(columns: columns, spacing: 8) {
-            ForEach(MediaDevice.rememberable, id: \.self) { device in
+            ForEach([MediaDevice.camera, .microphone, .location], id: \.self) { device in
                 PermissionTile(device: device, host: host)
             }
             SiteTile(icon: "curlybraces", title: "JavaScript",
@@ -217,7 +218,7 @@ struct SiteInfoPanel: View {
         }
     }
 
-    // MARK: Açılır pencereler
+    // MARK: Açılır pencereler ve indirmeler
 
     /// Yalnızca site pencere açmayı denediyse ya da izinliyse görünür.
     @ViewBuilder
@@ -225,28 +226,41 @@ struct SiteInfoPanel: View {
         let isAllowed = permissions.allowsPopups(for: host)
         let blocked = tab.blockedPopups.count
         if isAllowed || blocked > 0 {
-            HStack(spacing: 10) {
-                Image(systemName: "macwindow.on.rectangle")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 18)
-                Text("Pop-ups")
-                Spacer()
-                Text(isAllowed ? "Allowed" : "\(blocked) blocked")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-                Toggle("Allow pop-ups", isOn: Binding(
-                    get: { isAllowed },
-                    set: { if $0 { tab.allowPopups() } else { permissions.setPopups(false, for: host) } }
-                ))
+            switchRow("Pop-ups", icon: "macwindow.on.rectangle", status: isAllowed ? "Allowed" : "\(blocked) blocked", isOn: isAllowed) {
+                if $0 { tab.allowPopups() } else { permissions.setPopups(false, for: host) }
+            }
+        }
+    }
+
+    /// Yalnızca bu site için bir karar verildiyse görünür.
+    @ViewBuilder
+    private var downloadRow: some View {
+        if let isAllowed = permissions.state(of: .downloads, for: host) {
+            switchRow("Auto downloads", icon: "arrow.down.circle", status: isAllowed ? "Allowed" : "Blocked", isOn: isAllowed) {
+                permissions.set($0, for: host, devices: [.downloads])
+            }
+        }
+    }
+
+    private func switchRow(_ title: String, icon: String, status: String, isOn: Bool, set: @escaping (Bool) -> Void) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 18)
+            Text(title)
+            Spacer()
+            Text(status)
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+            Toggle(title, isOn: Binding(get: { isOn }, set: set))
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.small)
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 44)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.primary.opacity(0.06)))
         }
+        .padding(.horizontal, 12)
+        .frame(height: 44)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.primary.opacity(0.06)))
     }
 
     // MARK: Yakınlaştırma

@@ -76,6 +76,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var ownNavigation: WKNavigation?
     /// Başka bir sayfanın açtığı pencere: ilk sayfası gelene kadar içini açan sayfa doldurabilir.
     private var isPopup: Bool
+    /// Açılır pencereyi açan sayfanın sitesi; pencerede henüz sayfa yokken indirmeler onun adına sorulur.
+    private var openerHost: String?
 
     /// Oturum geri yüklenirken sekme, seçilene kadar yüklenmez.
     private var pendingURL: URL?
@@ -185,6 +187,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         isWaking = false
         // Aynı adres yeniden deneniyorsa hata ekranı sonuç belli olana kadar yerinde kalır.
         if let failure, failure.url != url { self.failure = nil }
+        restoreDownloads()
         track(webView.load(URLRequest(url: url)))
     }
 
@@ -595,11 +598,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     func goForward() { track(webView.goForward()) }
 
     func reload() {
+        restoreDownloads()
         if let failure, failure.kind != .crashed { load(failure.url) } else { track(webView.reload()) }
     }
 
     /// Önbelleği atlayarak yeniler: site eski dosyaları göstermekte ısrar ederse.
     func reloadIgnoringCache() {
+        restoreDownloads()
         if let failure, failure.kind != .crashed { load(failure.url) } else { track(webView.reloadFromOrigin()) }
     }
 
@@ -743,6 +748,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         if !isPrivate && remember && request.canRemember {
             SitePermissions.shared.set(allowed, for: request.host, devices: request.devices)
         }
+        if request.devices == [.downloads] { downloadAnswer = (request.host, allowed) }
         permissionQueue.removeFirst()
         entry.waiting.forEach { $0.resume(returning: allowed) }
         // Az önceki karar sıradaki isteği de kapsıyorsa bir daha sorulmaz.
@@ -761,6 +767,81 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         permissionQueue = []
         permissionRequest = nil
         waiting.forEach { $0.resume(returning: false) }
+    }
+
+    // MARK: - Tıklama olmadan başlayan indirmeler
+
+    /// Sorulmadan başlayabilecek indirme sayısı. Sayfanın bir hakkı vardır; her tıklama ya da tuş bir hak daha verir.
+    /// Sayfa kendini yenileyerek ya da başka adrese geçerek hak kazanamaz.
+    private var freeDownloads = 1
+    /// "Bu site için hatırla" işaretlenmeden verilen yanıt; sekme bu sitedeyken geçerlidir.
+    private var downloadAnswer: (host: String, allowed: Bool)?
+    /// Sorulması gereken ama yanıtı henüz belli olmayan indirmeler.
+    private var undecidedDownloads = 0
+    private var waitingDownloads = 0
+    private var skippedDownloads = 0
+
+    /// Kullanıcı sayfaya tıkladı ya da bir tuşa bastı.
+    func noteInteraction() { freeDownloads = min(3, freeDownloads + 1) }
+
+    /// Sayfayı kullanıcı açtı ya da yeniledi.
+    private func restoreDownloads() {
+        freeDownloads = max(1, freeDownloads)
+        downloadAnswer = nil
+    }
+
+    /// Yeni başlayan indirme için bir hak harcar; hak kalmadıysa `confirmDownload` ile sorulmalıdır.
+    func claimDownload() -> Bool {
+        guard freeDownloads > 0 else { return false }
+        freeDownloads -= 1
+        return true
+    }
+
+    /// Yeni başlayan indirmeyi devralır. İndirmeyi hangi sitenin başlattığı şimdi bellidir; sunucu yanıt verene kadar
+    /// sayfa başka bir siteye geçmiş olabilir.
+    private func adopt(_ download: WKDownload) {
+        if claimDownload() {
+            DownloadManager.shared.adopt(download)
+        } else {
+            undecidedDownloads += 1
+            DownloadManager.shared.adopt(download, askingFor: self, host: downloadHost)
+        }
+        closeIfOnlyDownloading()
+    }
+
+    private var downloadHost: String { webView.committedURL?.host() ?? openerHost ?? "" }
+
+    /// Hak kalmadan başlayan indirmeye karar verir. Bekleyenlerin hepsi için tek kart çıkar.
+    func confirmDownload(from host: String) async -> Bool {
+        defer { forgetDownload() }
+        if let saved = SitePermissions.shared.decision(for: host, devices: [.downloads]) { return saved }
+        // Kart her zaman ekrandaki siteyi sorar: sayfa değiştiyse eski sitenin indirmesi yeni sitenin adıyla sorulmaz.
+        guard host == downloadHost else { return false }
+        if let downloadAnswer, downloadAnswer.host == host { return downloadAnswer.allowed }
+        if waitingDownloads == 0 { skippedDownloads = 0 }
+        // Kart açıkken site sınırsız sayıda bağlantıyı bekletemez.
+        guard waitingDownloads < 100 else { skippedDownloads += 1; return false }
+        waitingDownloads += 1
+        let isAllowed = await askPermission(host: host, devices: [.downloads])
+        waitingDownloads -= 1
+        if isAllowed, waitingDownloads == 0, skippedDownloads > 0 {
+            let count = skippedDownloads
+            skippedDownloads = 0
+            Task { @MainActor [weak self] in
+                // İzin verilen dosyaların kendi bildirimleri bunun üstüne yazmasın.
+                try? await Task.sleep(for: .seconds(1.5))
+                guard let self else { return }
+                DownloadManager.shared.notify("\(count) more file\(count == 1 ? " was" : "s were") skipped. Start the download again to get them.",
+                                              icon: "exclamationmark.triangle", in: self.webView, isPrivate: self.isPrivate)
+            }
+        }
+        return isAllowed
+    }
+
+    /// İndirmeye karar verildi ya da indirme yanıt gelmeden sonlandı.
+    func forgetDownload() {
+        undecidedDownloads = max(0, undecidedDownloads - 1)
+        closeIfOnlyDownloading()
     }
 
     /// Kamerayı geçici olarak kapatır/açar (site izni değişmez).
@@ -914,13 +995,11 @@ extension BrowserTab: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
-        download.delegate = DownloadManager.shared
-        closeIfOnlyDownloading()
+        adopt(download)
     }
 
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
-        download.delegate = DownloadManager.shared
-        closeIfOnlyDownloading()
+        adopt(download)
     }
 
     /// Yeni sekmede açılıp doğrudan indirmeye dönüşen bağlantı geride boş bir sekme bırakmaz.
@@ -930,7 +1009,8 @@ extension BrowserTab: WKNavigationDelegate {
         guard webView.backForwardList.currentItem == nil, !isPinned, !isFavorite, !isMini, !isPrerender else { return }
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(700))
-            guard let self, self.displayURL == nil, !self.webView.isLoading,
+            // Sorulacak indirme varsa sekme yanıtı bekler; karar verilince buraya yeniden gelinir.
+            guard let self, self.undecidedDownloads == 0, self.displayURL == nil, !self.webView.isLoading,
                   self.webView.backForwardList.currentItem == nil,
                   self.store?.tabs.contains(where: { $0 === self }) == true || self.store?.peekTab === self else { return }
             self.store?.close(self)
@@ -1023,6 +1103,7 @@ extension BrowserTab: WKNavigationDelegate {
         cancelPermissionRequest()
         dialogsSuppressed = false
         recentDialogs = []
+        freeDownloads = min(1, freeDownloads)
         announcedBlockedPopup = false
         if !blockedPopups.isEmpty { blockedPopups = [] }
         applySiteZoom()
@@ -1165,7 +1246,12 @@ extension BrowserTab: WKUIDelegate {
             if !isBlank { webView.load(navigationAction.request) }
             return nil
         }
-        return store?.openTab(url: nil, configuration: configuration, after: self).webView
+        guard let tab = store?.openTab(url: nil, configuration: configuration, after: self) else { return nil }
+        // Pencere, açan sayfanın bir indirme hakkını kullanır; yoksa her yeni pencere sorulmadan bir dosya indirebilirdi.
+        tab.openerHost = downloadHost
+        tab.freeDownloads = claimDownload() ? 1 : 0
+        tab.downloadAnswer = downloadAnswer
+        return tab.webView
     }
 
     /// Pencere yalnızca gerçek bir tıklama ya da tuşla açılır; betik bir tıklamayla birden çok pencere açamaz.

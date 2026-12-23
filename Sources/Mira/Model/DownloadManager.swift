@@ -145,7 +145,11 @@ final class DownloadManager: NSObject, ObservableObject, WKDownloadDelegate {
     }
 
     private func notify(_ item: DownloadItem, _ webView: WKWebView?, _ message: String, icon: String) {
-        guard item.isPrivate else { store?.showToast(message, icon: icon); return }
+        notify(message, icon: icon, in: webView, isPrivate: item.isPrivate)
+    }
+
+    func notify(_ message: String, icon: String, in webView: WKWebView?, isPrivate: Bool) {
+        guard isPrivate else { store?.showToast(message, icon: icon); return }
         noticeTask?.cancel()
         withAnimation(BrowserStore.snappy) {
             privateNotice = PrivateNotice(webView: webView, toast: Toast(message: message, icon: icon))
@@ -219,8 +223,25 @@ final class DownloadManager: NSObject, ObservableObject, WKDownloadDelegate {
         try? url.setResourceValues(values)
     }
 
+    /// Tıklama olmadan art arda başlayan indirmeler; kullanıcı izin verene kadar diske bir şey yazılmaz.
+    private var unclaimed: [ObjectIdentifier: UnclaimedDownload] = [:]
+    private struct UnclaimedDownload {
+        weak var page: BrowserTab?
+        /// İndirmeyi başlatan site.
+        let host: String
+    }
+
+    /// Bir sayfanın başlattığı indirme. `page` verilirse inmeden önce o sayfada sorulur.
+    func adopt(_ download: WKDownload, askingFor page: BrowserTab? = nil, host: String = "") {
+        download.delegate = self
+        if let page { unclaimed[ObjectIdentifier(download)] = UnclaimedDownload(page: page, host: host) }
+    }
+
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String) async -> URL? {
         let resumed = itemsByDownload[ObjectIdentifier(download)]
+        if let claim = unclaimed.removeValue(forKey: ObjectIdentifier(download)) {
+            guard let page = claim.page, await page.confirmDownload(from: claim.host) else { return nil }
+        }
         if let resumed {
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if resumed.baseBytes > 0, status == 206, Self.rangeStart(response) == resumed.baseBytes {
@@ -476,6 +497,7 @@ final class DownloadManager: NSObject, ObservableObject, WKDownloadDelegate {
     }
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        unclaimed.removeValue(forKey: ObjectIdentifier(download))?.page?.forgetDownload()
         guard let item = itemsByDownload.removeValue(forKey: ObjectIdentifier(download)) else { return }
         item.observation = nil
         item.carrier = nil

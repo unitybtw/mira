@@ -2099,7 +2099,10 @@ final class BrowserStore: ObservableObject {
     private func installClickMonitor() {
         guard clickMonitor == nil else { return }
         clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
-            MainActor.assumeIsolated { self?.focusClickedPane(event) }
+            MainActor.assumeIsolated {
+                Self.webTab(under: event)?.noteInteraction()
+                self?.focusClickedPane(event)
+            }
             return event
         }
     }
@@ -2110,6 +2113,10 @@ final class BrowserStore: ObservableObject {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let handled = MainActor.assumeIsolated { () -> Bool in
                 guard let self else { return false }
+                // ⌘'li tuşlar Mira'nın komutlarıdır, sayfayla etkileşim sayılmaz.
+                if !event.isARepeat, !event.modifierFlags.contains(.command) {
+                    Self.webTab(containing: event.window?.firstResponder as? NSView)?.noteInteraction()
+                }
                 if self.handleSwitcherKey(event) { return true }
                 if self.handleZoomKey(event) { return true }
                 // Esc çoklu seçimi bırakır (ad yazılırken ya da çubuk açıkken onlara kalır).
@@ -2225,6 +2232,17 @@ final class BrowserStore: ObservableObject {
             isSwitcherPresented = false
             switcherTabs = []
         }
+    }
+
+    /// Tıklanan yerdeki sayfa (ana pencere, bölünmüş görünüm, önizleme ya da küçük pencere).
+    private static func webTab(under event: NSEvent) -> BrowserTab? {
+        webTab(containing: event.window?.contentView?.superview?.hitTest(event.locationInWindow))
+    }
+
+    private static func webTab(containing view: NSView?) -> BrowserTab? {
+        var view = view
+        while let current = view, !(current is WKWebView) { view = current.superview }
+        return (view as? WKWebView)?.navigationDelegate as? BrowserTab
     }
 
     private func focusClickedPane(_ event: NSEvent) {

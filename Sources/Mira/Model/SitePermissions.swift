@@ -3,9 +3,11 @@ import Foundation
 /// Sitelerin isteyebileceği izinler.
 enum MediaDevice: String, Codable, CaseIterable {
     case camera, microphone, location, screen
+    /// Tıklama olmadan art arda indirme.
+    case downloads
 
     /// Site için hatırlanabilen izinler. Ekran paylaşımı Chrome'daki gibi her seferinde sorulur.
-    static let rememberable: [MediaDevice] = [.camera, .microphone, .location]
+    static let rememberable: [MediaDevice] = [.camera, .microphone, .location, .downloads]
 
     var name: String {
         switch self {
@@ -13,6 +15,7 @@ enum MediaDevice: String, Codable, CaseIterable {
         case .microphone: "Microphone"
         case .location: "Location"
         case .screen: "Screen sharing"
+        case .downloads: "Automatic downloads"
         }
     }
 
@@ -22,6 +25,7 @@ enum MediaDevice: String, Codable, CaseIterable {
         case .microphone: "mic.fill"
         case .location: "location.fill"
         case .screen: "rectangle.on.rectangle"
+        case .downloads: "arrow.down"
         }
     }
 
@@ -31,11 +35,12 @@ enum MediaDevice: String, Codable, CaseIterable {
         case .microphone: (1.0, 0.58, 0.0)
         case .location: (0.2, 0.68, 0.33)
         case .screen: (0.55, 0.35, 0.95)
+        case .downloads: (0.0, 0.6, 0.65)
         }
     }
 }
 
-/// Bir sitenin kamera/mikrofon isteği; kullanıcı karar verene kadar sayfanın üstünde kart olarak durur.
+/// Bir sitenin kamera, mikrofon ya da indirme isteği; kullanıcı karar verene kadar sayfanın üstünde kart olarak durur.
 struct PermissionRequest: Identifiable, Equatable {
     let id = UUID()
     let host: String
@@ -47,6 +52,7 @@ struct PermissionRequest: Identifiable, Equatable {
         case [.microphone]: "wants to use your microphone"
         case [.location]: "wants to know your location"
         case [.screen]: "wants to share your screen"
+        case [.downloads]: "wants to download more files"
         default: "wants to use your camera and microphone"
         }
     }

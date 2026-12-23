@@ -78,7 +78,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .privacy: ["Clear history", "Delete cookies and website data"]
         case .passwords: ["Offer to save passwords", "Saved passwords", "Import passwords", "Never saved sites"]
         case .blocker: ["Block ads", "Block trackers", "Hide cookie banners", "Skip YouTube ads"]
-        case .sites: ["Camera", "Microphone", "Location", "JavaScript", "Zoom", "Reset website settings"]
+        case .sites: ["Camera", "Microphone", "Location", "Automatic downloads", "Pop-ups", "JavaScript", "Zoom", "Reset website settings"]
         case .extensions: ["Get extensions", "Installed extensions", "Update extensions", "Load from this Mac"]
         case .about: ["Version", "Source code", "Welcome screen"]
         }
