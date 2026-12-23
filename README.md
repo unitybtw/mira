@@ -141,7 +141,7 @@ Press `⌘/` inside Mira to open the searchable shortcuts sheet.
 | `⌘E` / `⇧⌘E` / `⌥⌘E` | Mira AI chat / AI agent / Organize tabs with AI |
 | `⇧⌘R` / `⌥⌘R` / `⌥⌘T` | Reader mode / Read aloud / Translate page |
 | `⇧⌘B` / `⌥⌘N` / `⌥⌘X` | Boost / Per-site dark mode / Zap element |
-| `⌥⌘D` / `⌥⌘L` / `⌥⌘B` | Add bookmark / Reading list / Show bookmarks |
+| `⌃⌘B` / `⌥⌘L` / `⌥⌘B` | Add bookmark / Reading list / Show bookmarks |
 | `⇧⌘L` / `⌘Y` / `⇧⌘J` / `⌥⌘K` | Library / History / Downloads / Passwords |
 | `⌘R` / `⌃⌘R` | Reload / Reload without cache |
 | `⌥⌘P` | Notes & Web Panels |

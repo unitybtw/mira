@@ -59,7 +59,7 @@ struct ShortcutsSheet: View {
             Shortcut(title: "Notes and web panels", keys: "⌥⌘P"),
         ]),
         Group(title: "Save and Share", icon: "square.and.arrow.up", items: [
-            Shortcut(title: "Bookmark", keys: "⌥⌘D"),
+            Shortcut(title: "Bookmark", keys: "⌃⌘B"),
             Shortcut(title: "Add to reading list", keys: "⌥⌘L"),
             Shortcut(title: "Copy link", keys: "⇧⌘C"),
             Shortcut(title: "Copy Markdown link", keys: "⌥⇧⌘C"),

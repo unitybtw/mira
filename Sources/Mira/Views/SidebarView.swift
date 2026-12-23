@@ -268,7 +268,7 @@ private struct AddressPill: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressableStyle())
-                .tooltip(isBookmarked ? "Remove bookmark (⌥⌘D)" : "Bookmark (⌥⌘D)")
+                .tooltip(isBookmarked ? "Remove bookmark (⌃⌘B)" : "Bookmark (⌃⌘B)")
                 .transition(.opacity.combined(with: .scale(scale: 0.8)))
             }
         }

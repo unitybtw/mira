@@ -363,7 +363,7 @@ struct PaletteResults {
                      title: "Web Inspector", icon: "hammer", hint: "⌥⌘I"),
                 PaletteItem(id: "bookmark", kind: .action { store.toggleBookmark(tab) },
                      title: BookmarkStore.shared.isBookmarked(tab.displayURL) ? "Remove Bookmark" : "Add Bookmark",
-                     icon: "bookmark", hint: "⌥⌘D"),
+                     icon: "bookmark", hint: "⌃⌘B"),
                 PaletteItem(id: "pin", kind: .action { store.togglePin(tab) },
                      title: tab.isPinned ? "Unpin Tab" : "Pin Tab", icon: "pin", hint: "⌘D"),
                 PaletteItem(id: "copy", kind: .action { store.copyLink(of: tab) },

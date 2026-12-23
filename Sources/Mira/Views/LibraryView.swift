@@ -405,7 +405,7 @@ private struct BookmarksList: View {
         .padding(.bottom, 6)
 
         if bookmarks.bookmarks.isEmpty {
-            EmptyNote(text: "No bookmarks yet. To save a page, click the bookmark icon in the address bar or press ⌥⌘D.")
+            EmptyNote(text: "No bookmarks yet. To save a page, click the bookmark icon in the address bar or press ⌃⌘B.")
         } else if !query.isEmpty {
             let results = bookmarks.search(query, limit: 200)
             if results.isEmpty { EmptyNote(text: "No results.") }

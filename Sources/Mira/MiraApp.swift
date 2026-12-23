@@ -293,7 +293,8 @@ struct BrowserCommands: Commands {
     private var bookmarksMenu: some Commands {
         CommandMenu("Bookmarks") {
             Button("Add / Remove Bookmark") { store.toggleBookmark(activeTab) }
-                .keyboardShortcut("d", modifiers: [.command, .option])
+                // ⌥⌘D macOS'ta Dock'u gizler ve Mira'ya hiç ulaşmaz.
+                .keyboardShortcut("b", modifiers: [.command, .control])
                 .disabled(!hasPage)
             Button("Show Bookmarks") { inMainWindow { store.showBookmarks() } }
                 .keyboardShortcut("b", modifiers: [.command, .option])
