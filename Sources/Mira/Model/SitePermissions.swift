@@ -51,8 +51,10 @@ struct PermissionRequest: Identifiable, Equatable {
         }
     }
 
-    /// Ekran paylaşımı hatırlanmaz.
-    var canRemember: Bool { !devices.contains(.screen) }
+    var title: String { host.isEmpty ? "This page" : host }
+
+    /// Ekran paylaşımı ve adresi olmayan sayfalar hatırlanmaz.
+    var canRemember: Bool { !host.isEmpty && !devices.contains(.screen) }
 }
 
 /// Site başına hatırlanan ayarlar (Chrome ve Arc'taki gibi): kamera/mikrofon kararları,

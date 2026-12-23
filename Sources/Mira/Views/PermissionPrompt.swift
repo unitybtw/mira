@@ -5,6 +5,8 @@ struct PermissionPrompt: View {
     @ObservedObject var tab: BrowserTab
     let request: PermissionRequest
     @ViewState private var remember = true
+    /// Kart yeni çıktı: sayfaya yapılan bir çift tıklama ya da önceki kartın düğmesi izin vermiş sayılmasın.
+    @ViewState private var isReady = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -20,10 +22,12 @@ struct PermissionPrompt: View {
             }
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(request.host)
+                Text(request.title)
                     .font(.system(size: 13, weight: .semibold))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                    // Uzun adın sonu görünür: siteyi belirleyen kısım orasıdır.
+                    .lineLimit(2)
+                    .truncationMode(.head)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(request.summary)
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
@@ -44,12 +48,17 @@ struct PermissionPrompt: View {
                     GlassActionButton(title: "Allow", prominent: true) {
                         tab.resolvePermission(true, remember: remember)
                     }
+                    .disabled(!isReady)
                 }
                 .padding(.top, 8)
             }
         }
         .padding(14)
         .frame(width: 380)
+        .task {
+            try? await Task.sleep(for: .milliseconds(600))
+            withAnimation(.easeOut(duration: 0.15)) { isReady = true }
+        }
         .glassBackground(cornerRadius: 18)
         .shadow(color: .black.opacity(0.2), radius: 24, y: 10)
     }

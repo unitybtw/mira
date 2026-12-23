@@ -35,7 +35,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published private(set) var isMuted = false
     /// Kamera/mikrofon isteği; kullanıcı yanıt verene kadar sayfanın üstünde gösterilir.
     @Published private(set) var permissionRequest: PermissionRequest?
-    private var permissionContinuation: CheckedContinuation<Bool, Never>?
+    /// Sıradaki istekler; ilki ekrandaki karttır. Aynı isteği yineleyenler aynı kartın yanıtını bekler.
+    private var permissionQueue: [(request: PermissionRequest, waiting: [CheckedContinuation<Bool, Never>])] = []
     /// Sayfa iletişim kutuları (alert/confirm/prompt): kısa sürede çok açılırsa susturulabilir.
     private var recentDialogs: [Date] = []
     private var lastExternalPrompt = Date.distantPast
@@ -737,18 +738,29 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     /// Kullanıcının izin kartındaki kararı; `remember` ise (gizli pencere dışında) site için saklanır.
     func resolvePermission(_ allowed: Bool, remember: Bool) {
-        guard let request = permissionRequest, let continuation = permissionContinuation else { return }
+        guard let entry = permissionQueue.first else { return }
+        let request = entry.request
         if !isPrivate && remember && request.canRemember {
             SitePermissions.shared.set(allowed, for: request.host, devices: request.devices)
         }
-        permissionContinuation = nil
-        permissionRequest = nil
-        continuation.resume(returning: allowed)
+        permissionQueue.removeFirst()
+        entry.waiting.forEach { $0.resume(returning: allowed) }
+        // Az önceki karar sıradaki isteği de kapsıyorsa bir daha sorulmaz.
+        while let next = permissionQueue.first,
+              let saved = SitePermissions.shared.decision(for: next.request.host, devices: next.request.devices) {
+            permissionQueue.removeFirst()
+            next.waiting.forEach { $0.resume(returning: saved) }
+        }
+        permissionRequest = permissionQueue.first?.request
     }
 
-    /// Sekme kapanınca ya da sayfa değişince bekleyen istek reddedilir.
+    /// Sekme kapanınca ya da sayfa değişince bekleyen isteklerin hepsi reddedilir.
     func cancelPermissionRequest() {
-        resolvePermission(false, remember: false)
+        guard !permissionQueue.isEmpty else { return }
+        let waiting = permissionQueue.flatMap(\.waiting)
+        permissionQueue = []
+        permissionRequest = nil
+        waiting.forEach { $0.resume(returning: false) }
     }
 
     /// Kamerayı geçici olarak kapatır/açar (site izni değişmez).
@@ -1077,11 +1089,16 @@ extension BrowserTab: WKUIDelegate {
     func askPermission(host: String, devices: [MediaDevice]) async -> Bool {
         if isPrerender { return false }
         if let saved = SitePermissions.shared.decision(for: host, devices: devices) { return saved }
-        // Aynı anda tek kart: önceki bekleyen istek reddedilir.
-        cancelPermissionRequest()
+        // Aynı anda tek kart görünür: yeni istek öncekini iptal etmez, sırasını bekler.
         return await withCheckedContinuation { continuation in
-            permissionContinuation = continuation
-            permissionRequest = PermissionRequest(host: host, devices: devices)
+            if let index = permissionQueue.firstIndex(where: { $0.request.host == host && $0.request.devices == devices }) {
+                permissionQueue[index].waiting.append(continuation)
+            } else if permissionQueue.count < 5 {
+                permissionQueue.append((PermissionRequest(host: host, devices: devices), [continuation]))
+                if permissionQueue.count == 1 { permissionRequest = permissionQueue.first?.request }
+            } else {
+                continuation.resume(returning: false)
+            }
         }
     }
 
