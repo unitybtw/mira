@@ -221,6 +221,10 @@ struct MiniBrowserView: View {
             address = tab.displayURL?.absoluteString ?? ""
             if tab.isPrivate && tab.displayURL == nil { addressFocused = true }
         }
+        .onChange(of: tab.addressFocusToken) {
+            addressFocused = true
+            Task { @MainActor in NSApp.sendAction(#selector(NSResponder.selectAll(_:)), to: nil, from: nil) }
+        }
         .onChange(of: tab.displayURL) { if !addressFocused { address = tab.displayURL?.absoluteString ?? "" } }
     }
 

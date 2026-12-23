@@ -64,6 +64,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var groupID: UUID?
     /// Otomatik arşivleme için son kullanım zamanı.
     var lastActive = Date()
+    /// Artınca gizli pencerenin adres kutusu odaklanır (⌘L).
+    @Published var addressFocusToken = 0
     /// Mini pencerede açık; ana pencerenin sekme listesinde değil.
     var isMini = false
     /// Gizli pencere sekmesi: geçmiş tutulmaz, çerezler pencere kapanınca silinir.

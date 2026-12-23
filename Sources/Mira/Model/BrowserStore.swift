@@ -2039,6 +2039,12 @@ final class BrowserStore: ObservableObject {
         scheduleSave()
     }
 
+    /// Komut ana pencereyle ilgiliyse ve önde başka bir pencere varsa ana pencere öne gelir; yoksa sonuç arkada kalırdı.
+    func showMainWindow() {
+        guard let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "MiraMain" }), !window.isKeyWindow else { return }
+        window.makeKeyAndOrderFront(nil)
+    }
+
     // MARK: - Sayfada bul
 
     private var findTask: Task<Void, Never>?
