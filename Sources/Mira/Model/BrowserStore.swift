@@ -205,7 +205,7 @@ final class BrowserStore: ObservableObject {
         ExtensionManager.shared.store = self
         PageTranslator.shared.store = self
         AIAssistant.shared.store = self
-        HistoryStore.shared.onErase = { [weak self] in self?.closedBatches.removeAll() }
+        HistoryStore.shared.onErase = { [weak self] since in self?.forgetClosedTabs(since: since) }
         WebPanels.shared.store = self
         PasswordAutofill.shared.store = self
         ExtensionManager.shared.loadInstalled()
@@ -610,6 +610,13 @@ final class BrowserStore: ObservableObject {
     func clearArchive() {
         withAnimation(Self.snappy) { archive.removeAll() }
         closedBatches.removeAll()
+        scheduleSave()
+    }
+
+    /// Geçmiş silindi: aynı zaman aralığında kapatılan sekmelerin adresleri de arşivde kalmaz.
+    private func forgetClosedTabs(since: Date?) {
+        closedBatches.removeAll()
+        archive.removeAll { since.map($0.date.compare) != .orderedAscending }
         scheduleSave()
     }
 
