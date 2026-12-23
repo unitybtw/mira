@@ -42,7 +42,15 @@ final class BrowserStore: ObservableObject {
                 handlePictureInPicture(leaving: previous)
                 if let selectedTab { ExtensionManager.shared.didActivate(selectedTab, previous: previous) }
                 if boostTabID != nil { closeBoost() }
-                if isFindVisible, !(split?.contains(selectedID) ?? false) { closeFind(clearing: previous) }
+                if isFindVisible {
+                    if split?.contains(selectedID) == true {
+                        // Bölünmüş görünümde öteki sayfaya geçildi: kutu kalır, eski sayfanın vurgusu ve sayısı kalkar.
+                        previous?.clearFindSelection()
+                        pageChangedDuringFind()
+                    } else {
+                        closeFind(clearing: previous)
+                    }
+                }
             }
             if let selectedID { lastSelection[currentSpaceID] = selectedID }
         }
@@ -51,7 +59,11 @@ final class BrowserStore: ObservableObject {
     @Published private(set) var split: SplitPair?
     @Published private(set) var isFindVisible = false
     @Published var findText = ""
-    @Published private(set) var findNotFound = false
+    @Published private(set) var findResult: FindResult?
+    /// Bul kutusu küçük ya da gizli bir pencerede açıksa oradaki sekme; ana penceredeki kutu `isFindVisible` ile görünür.
+    @Published private(set) var miniFindTab: BrowserTab?
+    var isFinding: Bool { isFindVisible || miniFindTab != nil }
+    private var findTarget: BrowserTab? { miniFindTab ?? selectedTab }
     /// Değişince sayfada bul kutusu odaklanır.
     @Published private(set) var findFocusToken = 0
     @Published private(set) var isBlockerEnabled = ContentBlocker.shared.isEnabled
@@ -2028,33 +2040,51 @@ final class BrowserStore: ObservableObject {
     private var findTask: Task<Void, Never>?
 
     func showFind() {
-        guard selectedTab != nil else { return }
-        withAnimation(Self.snappy) { isFindVisible = true }
+        let mini = MiniWindows.shared.keyTab
+        guard mini?.displayURL != nil || (mini == nil && selectedTab != nil) else { return }
+        // Kutu tek pencerede durur: başka pencerede açıldıysa öncekinin vurgusu kalmasın.
+        if isFinding, miniFindTab !== mini || isFindVisible != (mini == nil) { closeFind() }
+        withAnimation(Self.snappy) {
+            miniFindTab = mini
+            isFindVisible = mini == nil
+        }
         findFocusToken += 1
         if !findText.isEmpty { find() }
     }
 
     func closeFind(clearing target: BrowserTab? = nil) {
         findTask?.cancel()
-        withAnimation(Self.snappy) { isFindVisible = false }
-        findNotFound = false
-        (target ?? selectedTab)?.clearFindSelection()
+        let searched = target ?? findTarget
+        withAnimation(Self.snappy) {
+            isFindVisible = false
+            miniFindTab = nil
+        }
+        findResult = nil
+        searched?.clearFindSelection()
+        // Gizli pencerede aranan metin ana penceredeki kutuda görünmez.
+        if searched?.isPrivate == true { findText = "" }
     }
 
     func find(backwards: Bool = false) {
         findTask?.cancel()
-        guard let tab = selectedTab, !findText.isEmpty else {
-            findNotFound = false
-            selectedTab?.clearFindSelection()
+        guard let tab = findTarget, !findText.isEmpty else {
+            findResult = nil
+            findTarget?.clearFindSelection()
             return
         }
         let text = findText
         findTask = Task { @MainActor [weak self, weak tab] in
-            guard let tab else { return }
-            let found = await tab.find(text, backwards: backwards)
-            guard !Task.isCancelled, let self, self.findText == text else { return }
-            self.findNotFound = !found
+            await tab?.find(text, backwards: backwards) { [weak self, weak tab] result in
+                guard let self, let tab, self.isFinding, self.findTarget === tab, self.findText == text else { return }
+                if self.findResult != result { self.findResult = result }
+            }
         }
+    }
+
+    /// Bul kutusu açıkken başka sayfaya geçildi: önceki sayfanın sayısı gösterilmez.
+    func pageChangedDuringFind() {
+        findTask?.cancel()
+        if findResult != nil { findResult = nil }
     }
 
     // MARK: - Reklam engelleyici

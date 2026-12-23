@@ -82,6 +82,7 @@ final class MiniWindows: NSObject, NSWindowDelegate {
 
     private func moveToMainWindow(_ window: NSWindow, store: BrowserStore) {
         guard windows[window]?.isPrivate == false, let tab = windows.removeValue(forKey: window) else { return }
+        if store.miniFindTab === tab { store.closeFind() }
         // Web görünümü önce mini pencereden ayrılır, sonra ana penceredeki sekmeye geçer.
         window.delegate = nil
         window.orderOut(nil)
@@ -97,6 +98,7 @@ final class MiniWindows: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow, let tab = windows.removeValue(forKey: window) else { return }
         window.delegate = nil
+        if let store = tab.store, store.miniFindTab === tab { store.closeFind() }
         tab.tearDown()
         // Sayfanın sesi pencere kapandıktan sonra çalmaya devam etmesin.
         DispatchQueue.main.async { window.contentView = nil }
@@ -173,7 +175,7 @@ struct MiniBrowserView: View {
                 .padding(.trailing, 10)
                 .frame(height: 52)
 
-                WebViewContainer(tab: tab, theme: store.theme, shouldFocus: !addressFocused && !(tab.isPrivate && tab.displayURL == nil))
+                WebViewContainer(tab: tab, theme: store.theme, shouldFocus: !addressFocused && store.miniFindTab !== tab && !(tab.isPrivate && tab.displayURL == nil))
                     .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
@@ -189,7 +191,11 @@ struct MiniBrowserView: View {
                     }
                     .animation(.spring(response: 0.38, dampingFraction: 0.82), value: tab.permissionRequest)
                     .overlay(alignment: .topTrailing) {
-                        if let pending = tab.pendingPassword, tab.permissionRequest == nil {
+                        if store.miniFindTab === tab {
+                            FindBar()
+                                .padding(10)
+                                .transition(.move(edge: .top).combined(with: .opacity))
+                        } else if let pending = tab.pendingPassword, tab.permissionRequest == nil {
                             SavePasswordPrompt(tab: tab, pending: pending)
                                 .id(pending.id)
                                 .padding(12)

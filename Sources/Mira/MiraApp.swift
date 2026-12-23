@@ -159,10 +159,10 @@ struct BrowserCommands: Commands {
                 .keyboardShortcut("f")
             Button("Find Next") { store.find() }
                 .keyboardShortcut("g")
-                .disabled(!store.isFindVisible)
+                .disabled(!store.isFinding)
             Button("Find Previous") { store.find(backwards: true) }
                 .keyboardShortcut("g", modifiers: [.command, .shift])
-                .disabled(!store.isFindVisible)
+                .disabled(!store.isFinding)
         }
     }
 

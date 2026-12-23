@@ -367,6 +367,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         reader = nil
         pendingPassword = nil
         failure = nil
+        finder.reset()
         let old = webView
         old.stopLoading()
         old.pauseAllMediaPlayback { }
@@ -651,24 +652,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     // MARK: - Sayfada bul
 
-    func find(_ text: String, backwards: Bool) async -> Bool {
-        let configuration = WKFindConfiguration()
-        configuration.backwards = backwards
-        configuration.caseSensitive = false
-        configuration.wraps = true
-        return await withCheckedContinuation { continuation in
-            webView.find(text, configuration: configuration) { result in
-                continuation.resume(returning: result.matchFound)
-            }
-        }
+    private let finder = PageFinder()
+
+    func find(_ text: String, backwards: Bool, onResult: @escaping (FindResult) -> Void) async {
+        await finder.find(text, backwards: backwards, in: webView, onResult: onResult)
     }
 
-    /// Sarı bulma vurgusunu kaldırır: eşleşmeyen bir aramayla göstergeyi kapatıp seçimi temizler.
-    func clearFindSelection() {
-        webView.find("\u{2063}mira\u{2063}", configuration: WKFindConfiguration()) { [weak self] _ in
-            self?.webView.evaluateJavaScript("window.getSelection().removeAllRanges()")
-        }
-    }
+    /// Sarı bulma vurgusunu ve seçimi kaldırır.
+    func clearFindSelection() { finder.clear(in: webView) }
 
     /// Safari'deki gibi belirli adımlarla yakınlaştırır; seçim siteye göre hatırlanır.
     func zoom(by delta: CGFloat) {
@@ -1110,6 +1101,8 @@ extension BrowserTab: WKNavigationDelegate {
         dialogsSuppressed = false
         recentDialogs = []
         freeDownloads = min(1, freeDownloads)
+        finder.reset()
+        if store?.selectedID == id || store?.miniFindTab === self { store?.pageChangedDuringFind() }
         announcedBlockedPopup = false
         if !blockedPopups.isEmpty { blockedPopups = [] }
         applySiteZoom()

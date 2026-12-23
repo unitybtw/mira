@@ -312,10 +312,14 @@ struct FindBar: View {
                 .onSubmit { store.find() }
                 .onKeyPress(.escape) { store.closeFind(); return .handled }
                 .onChange(of: store.findText) { store.find() }
-            if store.findNotFound {
-                Text("Not found")
+            if let label = store.findResult?.label {
+                Text(label)
                     .font(.system(size: 11))
+                    .monospacedDigit()
                     .foregroundStyle(.secondary)
+                    .contentTransition(.numericText())
+                    .lineLimit(1)
+                    .fixedSize()
                     .transition(.opacity)
             }
             FindButton(systemName: "chevron.up", help: "Previous (⇧⌘G)") { store.find(backwards: true) }
@@ -325,9 +329,9 @@ struct FindBar: View {
         }
         .padding(.leading, 14)
         .padding(.trailing, 6)
-        .frame(width: 300, height: 36)
+        .frame(width: 330, height: 36)
         .glassCapsule()
-        .animation(.easeOut(duration: 0.15), value: store.findNotFound)
+        .animation(.easeOut(duration: 0.15), value: store.findResult)
         .onAppear { Task { @MainActor in isFocused = true } }
         .onChange(of: store.findFocusToken) { isFocused = true }
     }
