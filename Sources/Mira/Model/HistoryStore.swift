@@ -213,6 +213,25 @@ final class HistoryStore: ObservableObject {
         saveNow()
     }
 
+    /// Saklama süresi dolan kayıt sayısı; Ayarlar'da silmeden önce söylenir.
+    func count(olderThan days: Int) -> Int {
+        guard days > 0 else { return 0 }
+        let limit = Date(timeIntervalSinceNow: -Double(days) * 86_400)
+        return entries.values.count { $0.lastVisit < limit }
+    }
+
+    /// Ayarlardaki saklama süresinden eski ziyaretleri siler. Açılışta ve gün içinde düzenli olarak çağrılır.
+    func removeExpired() {
+        let days = Preferences.shared.keepsHistoryDays
+        guard count(olderThan: days) > 0 else { return }
+        let limit = Date(timeIntervalSinceNow: -Double(days) * 86_400)
+        objectWillChange.send()
+        entries = entries.filter { $0.value.lastVisit >= limit }
+        file.removeAsideCopies()
+        dropIndex()
+        saveNow()
+    }
+
     private func trim() {
         // Sınırda her ziyarette yeniden sıralamamak için biraz fazlası birden atılır.
         let keep = entries.values.sorted { $0.lastVisit > $1.lastVisit }.prefix(maxEntries - 200)

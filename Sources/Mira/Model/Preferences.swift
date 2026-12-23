@@ -99,6 +99,11 @@ final class Preferences: ObservableObject {
         didSet { defaults.set(archiveAfterHours, forKey: "mira.archiveAfterHours") }
     }
 
+    /// Kaç günden eski ziyaretler geçmişten silinir; 0 = hiçbir zaman.
+    @Published var keepsHistoryDays: Int {
+        didSet { defaults.set(keepsHistoryDays, forKey: "mira.keepsHistoryDays") }
+    }
+
     /// Kaç dakika bakılmayan sekme uyutulur; 0 = hiçbir zaman.
     @Published var sleepAfterMinutes: Int {
         didSet { defaults.set(sleepAfterMinutes, forKey: "mira.sleepAfterMinutes") }
@@ -200,6 +205,7 @@ final class Preferences: ObservableObject {
         searchEngine = SearchEngine(rawValue: defaults.string(forKey: "mira.searchEngine") ?? "") ?? .google
         hasOnboarded = defaults.bool(forKey: "mira.hasOnboarded")
         archiveAfterHours = defaults.object(forKey: "mira.archiveAfterHours") as? Int ?? 12
+        keepsHistoryDays = max(0, defaults.integer(forKey: "mira.keepsHistoryDays"))
         sleepAfterMinutes = defaults.object(forKey: "mira.sleepAfterMinutes") as? Int ?? 30
         preloadsTopResult = defaults.object(forKey: "mira.preloadsTopResult") as? Bool ?? true
         upgradesToHTTPS = defaults.object(forKey: "mira.upgradesToHTTPS") as? Bool ?? true

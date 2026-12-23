@@ -627,6 +627,26 @@ struct PrivacySettings: View {
     @ViewState private var historyResult: String?
     @ViewState private var dataResult: String?
     @ViewState private var isDeleting = false
+    /// Onay bekleyen, daha kısa saklama süresi.
+    @ViewState private var pendingDays: Int?
+
+    private static let historyPeriods = [(0, "Forever"), (365, "1 year"), (90, "3 months"), (30, "1 month"), (7, "1 week"), (1, "1 day")]
+
+    private var historyDays: Binding<Int> {
+        Binding { preferences.keepsHistoryDays } set: { days in
+            // Kısa bir süre seçmek eski kayıtları hemen siler; silinecek bir şey varsa önce sorulur.
+            if HistoryStore.shared.count(olderThan: days) > 0 { pendingDays = days } else { preferences.keepsHistoryDays = days }
+        }
+    }
+
+    private var pendingMessage: String {
+        let count = HistoryStore.shared.count(olderThan: pendingDays ?? 0)
+        return "\(count) page\(count == 1 ? "" : "s") you haven't visited since then will be deleted now. This can't be undone."
+    }
+
+    private func periodName(_ days: Int?) -> String {
+        Self.historyPeriods.first { $0.0 == days }?.1 ?? ""
+    }
 
     var body: some View {
         Form {
@@ -638,6 +658,12 @@ struct PrivacySettings: View {
                 } label: {
                     Text("Browsing history")
                     Text(historyResult ?? "Pages you visited, kept on this Mac")
+                }
+                Picker(selection: historyDays) {
+                    ForEach(Self.historyPeriods, id: \.0) { Text($0.1).tag($0.0) }
+                } label: {
+                    Text("Keep history for")
+                    Text("Older visits are deleted by themselves")
                 }
                 LabeledContent {
                     if isDeleting {
@@ -672,6 +698,16 @@ struct PrivacySettings: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This can't be undone.")
+        }
+        .alert("Delete history older than \(periodName(pendingDays))?",
+               isPresented: Binding { pendingDays != nil } set: { if !$0 { pendingDays = nil } }, presenting: pendingDays) { days in
+            Button("Delete", role: .destructive) {
+                preferences.keepsHistoryDays = days
+                HistoryStore.shared.removeExpired()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text(pendingMessage)
         }
         .alert("Delete all cookies and website data?", isPresented: $asksData) {
             Button("Delete", role: .destructive) {

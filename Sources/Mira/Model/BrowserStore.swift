@@ -214,8 +214,12 @@ final class BrowserStore: ObservableObject {
         PasswordAutofill.shared.store = self
         ExtensionManager.shared.loadInstalled()
         archiveStaleTabs()
+        HistoryStore.shared.removeExpired()
         archiveTimer = Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.archiveStaleTabs() }
+            MainActor.assumeIsolated {
+                self?.archiveStaleTabs()
+                HistoryStore.shared.removeExpired()
+            }
         }
         sleepTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.sleepIdleTabs() }

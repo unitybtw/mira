@@ -70,6 +70,7 @@
 - **Download Guard** — A page gets one download without asking; more need a click or your permission, including through pop-ups.
 - **HTTPS First** — `http://` pages open over HTTPS when the site supports it, and fall back when it doesn't (optional).
 - **Honest Address Bar** — A page can't show another site's address before that site has answered, and long hosts keep their real ending visible.
+- **History That Expires** — Keep history forever, or have older visits deleted after a year, three months, a month, a week or a day.
 - **Site Info Panel** — TLS security info, camera/microphone/location/screen-share permissions, per-site JavaScript and blocker toggles, zoom level, and site data clearing.
 - **Password Vault (`⌥⌘K`)** — AES-GCM encrypted local vault with the key stored in Keychain, Touch ID autofill, strong password generator, and CSV import (Apple Passwords / Chrome / Safari). Passwords are matched with macOS's public suffix list, so shops or pages that only share a host (such as `*.myshopify.com`) never see each other's.
 - **Isolated Content Worlds** — Feature scripts (styles, reader, agent, blocker, translator, media, passwords) run in dedicated `WKContentWorld`s, separate from `.page`.
