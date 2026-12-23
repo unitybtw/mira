@@ -283,6 +283,9 @@ final class AIAssistant: ObservableObject {
         return store.openTab(url: nil, after: current)
     }
 
+    /// Bu görevde ajanın yazı yazabileceği, sorulmuş ya da baştan açık olan siteler.
+    private var agentTypingSites: Set<String> = []
+
     private func runAgent(_ task: String, itemID: UUID) async {
         guard let store else { return }
         let settings = AISettings.shared
@@ -298,6 +301,8 @@ final class AIAssistant: ObservableObject {
             let language = Self.languageCode(of: task)
             let agentTab = agentTab(for: task, in: store)
             tab = agentTab
+            // Ajan kullanıcının açık sayfasında başladıysa o site zaten kullanıcının seçimidir.
+            agentTypingSites = Set([agentTab.displayURL?.host()].compactMap { $0 }.map(SiteIdentity.site(of:)))
             withAnimation(BrowserStore.spring) { agentTabID = agentTab.id }
 
             var history: [String] = []
@@ -510,6 +515,19 @@ final class AIAssistant: ObservableObject {
                 try Task.checkCancellation()
                 if !allowed { return ("Not allowed", "denied") }
             }
+            // Yazılan metni sayfa göndermeden de okuyabilir: ajanı kandıran bir sayfa, başka yerde gördüğü bilgiyi
+            // kendi kutusuna yazdırmaya çalışabilir. Görevde adı geçmeyen sitede bir kez sorulur.
+            if action == "type", !submit, AISettings.shared.agentConfirms, let host = webView.committedURL?.host(),
+               !agentTypingSites.contains(SiteIdentity.site(of: host)), !Self.isExpectedSite(host, task: task) {
+                try Task.checkCancellation()
+                let allowed = await askConfirmation(Confirmation(
+                    title: "The agent wants to type on \(SiteIdentity.normalize(host))",
+                    detail: "Will type “\(text.prefix(80))”: \(label)"
+                ))
+                try Task.checkCancellation()
+                if !allowed { return ("Not allowed", "denied") }
+                agentTypingSites.insert(SiteIdentity.site(of: host))
+            }
             let urlBefore = webView.url
             let result = await PageAgentScript.perform(action, index: index, text: text, submit: submit, in: webView)
             if action == "click" || submit {
@@ -530,18 +548,23 @@ final class AIAssistant: ObservableObject {
     /// Adres, kullanıcının anmadığı ve o an açık olmayan bir siteye bilgi taşıyor mu (sorgu, uzun yol, uzun alt ad)?
     static func carriesDataElsewhere(_ url: URL, task: String, page: URL?) -> Bool {
         guard let host = url.host()?.lowercased() else { return false }
+        if let current = page?.host(), SiteIdentity.site(of: current) == SiteIdentity.site(of: host) { return false }
+        if isExpectedSite(host, task: task) { return false }
+        return !(url.query() ?? "").isEmpty || !(url.fragment() ?? "").isEmpty || url.user() != nil
+            || url.path().count > 80 || host.count > 50
+    }
+
+    /// Bilgi gitmesi beklenen siteler: bilinen büyük siteler ve kullanıcının görevde adını andıkları.
+    private static func isExpectedSite(_ host: String, task: String) -> Bool {
         let site = SiteIdentity.site(of: host)
-        if let current = page?.host(), SiteIdentity.site(of: current) == site { return false }
         // Bilinen büyük siteler ve seçili arama motoru saldırganın eline bilgi geçirmez.
         let known = AgentSites.all.compactMap { URL(string: $0.home.replacingOccurrences(of: "{lang}", with: "en"))?.host() }
             + [URLInput.searchURL(for: "a").host() ?? ""]
-        if known.contains(where: { SiteIdentity.site(of: $0) == site }) { return false }
+        if known.contains(where: { SiteIdentity.site(of: $0) == site }) { return true }
         // "example.com'da ara" ya da yalnızca "Example": görevde adı geçen site kullanıcının isteğidir.
         let name = site.split(separator: ".").first.map(String.init) ?? site
         let words = task.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "-" }.map(String.init)
-        if task.lowercased().contains(site) || words.contains(name) { return false }
-        return !(url.query() ?? "").isEmpty || !(url.fragment() ?? "").isEmpty || url.user() != nil
-            || url.path().count > 80 || host.count > 50
+        return task.lowercased().contains(site) || words.contains(name)
     }
 
     static func isLocalOrPrivateHost(_ raw: String) -> Bool {
@@ -549,12 +572,16 @@ final class AIAssistant: ObservableObject {
         // Noktasız adlar yerel ağdaki aygıtlardır ("router"); "2130706433" gibi sayı biçimli adresler de buraya girer.
         if host.contains(":") { return host == "::1" || host.hasPrefix("fe80") || host.hasPrefix("fc") || host.hasPrefix("fd") || host.hasPrefix("::ffff:") }
         if !host.contains(".") || host.hasSuffix(".local") || host.hasSuffix(".localhost") || host.hasSuffix(".internal") { return true }
-        let parts = host.split(separator: ".").compactMap { Int($0) }
-        guard parts.count == 4 else { return false }
-        return parts[0] == 127 || parts[0] == 10 || parts[0] == 0
-            || (parts[0] == 192 && parts[1] == 168)
-            || (parts[0] == 172 && (16...31).contains(parts[1]))
-            || (parts[0] == 169 && parts[1] == 254)
+        // "127.1", "0x7f.1" ve "0177.0.0.1" de aynı adrestir; WebKit nasıl okuyorsa öyle okunur.
+        var address = in_addr()
+        guard inet_aton(host, &address) != 0 else { return false }
+        let value = UInt32(bigEndian: address.s_addr)
+        let first = value >> 24, second = (value >> 16) & 255
+        return first == 127 || first == 10 || first == 0
+            || (first == 192 && second == 168)
+            || (first == 172 && (16...31).contains(second))
+            || (first == 169 && second == 254)
+            || (first == 100 && (64...127).contains(second))
     }
 
     /// Geri alınamayabilecek adımlar: satın alma, gönderme, silme, yayınlama, abone olma, giriş…
