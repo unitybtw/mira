@@ -179,7 +179,7 @@ struct BrowserCommands: Commands {
             Button("Share and QR Code…") { store.share(mainTab) }
                 .keyboardShortcut("u", modifiers: [.command, .shift])
                 .disabled(!hasMainPage)
-            Button("Take Screenshot") { store.captureScreenshot(of: activeTab) }
+            Button("Take Screenshot…") { store.captureScreenshot(of: activeTab) }
                 .keyboardShortcut("2", modifiers: [.command, .shift])
                 .disabled(!hasPage)
             Button("Print…") { activeTab?.printPage() }

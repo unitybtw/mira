@@ -257,6 +257,13 @@ private struct WebPane: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
+        .overlay {
+            if let session = store.captureSession, session.tab === tab {
+                CaptureOverlay(session: session)
+                    .id(session.id)
+                    .transition(.opacity)
+            }
+        }
     }
 }
 

@@ -360,7 +360,7 @@ struct PaletteResults {
                 PaletteItem(id: "share", kind: .action { store.share(tab) },
                      title: "Share and QR Code", icon: "qrcode", hint: "⇧⌘U"),
                 PaletteItem(id: "capture", kind: .action { store.captureScreenshot(of: tab) },
-                     title: "Take Screenshot", icon: "camera.viewfinder", hint: "⇧⌘2"),
+                     title: "Take Screenshot", subtitle: "Select an area, or capture the full page", icon: "camera.viewfinder", hint: "⇧⌘2"),
                 PaletteItem(id: "inspector", kind: .action { store.openWebInspector(for: tab) },
                      title: "Web Inspector", icon: "hammer", hint: "⌥⌘I"),
                 PaletteItem(id: "bookmark", kind: .action { store.toggleBookmark(tab) },

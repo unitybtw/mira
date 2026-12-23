@@ -203,6 +203,13 @@ struct MiniBrowserView: View {
                         }
                     }
                     .animation(.spring(response: 0.4, dampingFraction: 0.84), value: tab.pendingPassword)
+                    .overlay {
+                        if let session = store.captureSession, session.tab === tab {
+                            CaptureOverlay(session: session)
+                                .id(session.id)
+                                .transition(.opacity)
+                        }
+                    }
                     .overlay(alignment: .bottom) {
                         if let notice = downloads.privateNotice, notice.webView === tab.webView {
                             ToastView(toast: notice.toast)

@@ -89,7 +89,8 @@
 - **Web Panels & Space Notes (`⌥⌘P`)** — Persistent right-edge mobile/desktop web panels and per-space notes.
 - **Media Controls** — Tab mute indicators, sidebar mini player, and automatic Picture-in-Picture when leaving an active video tab.
 - **Extensions** — Search and add Firefox add-ons in Settings, or open an extension's page on the Chrome Web Store or addons.mozilla.org and choose **Add to Mira**. Downloads are checked against the store's SHA-256, permissions are shown before anything is added, and updates keep the extension's data. `.zip`, `.crx`, `.xpi` and unpacked folders work too. Extensions that need APIs WebKit doesn't have (such as blocking `webRequest`) are marked.
-- **Share & QR Code (`⇧⌘U`)**, **Screenshot (`⇧⌘2`)**, **Print / PDF (`⌘P`)**, **Copy as Markdown (`⌥⇧⌘C`)**, and **Web Inspector (`⌥⌘I`)**.
+- **Screenshot (`⇧⌘2`)** — The page freezes while you drag out an area, then copy it or save it to Downloads. **Full Page** captures everything from top to bottom, not just what's on screen.
+- **Share & QR Code (`⇧⌘U`)**, **Print / PDF (`⌘P`)**, **Copy as Markdown (`⌥⇧⌘C`)**, and **Web Inspector (`⌥⌘I`)**.
 
 ## Requirements
 

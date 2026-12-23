@@ -42,6 +42,7 @@ final class BrowserStore: ObservableObject {
                 handlePictureInPicture(leaving: previous)
                 if let selectedTab { ExtensionManager.shared.didActivate(selectedTab, previous: previous) }
                 if boostTabID != nil { closeBoost() }
+                if captureSession?.tab.isMini == false { endCapture() }
                 if isFindVisible {
                     if split?.contains(selectedID) == true {
                         // Bölünmüş görünümde öteki sayfaya geçildi: kutu kalır, eski sayfanın vurgusu ve sayısı kalkar.
@@ -95,6 +96,8 @@ final class BrowserStore: ObservableObject {
     @Published private(set) var archive: [ArchivedTab] = []
     /// Sayfanın üstünde açılan önizleme (Arc'taki Peek).
     @Published private(set) var peekTab: BrowserTab?
+    /// Açık ekran görüntüsü seçimi (`PageCapture.swift`).
+    @Published private(set) var captureSession: CaptureSession?
     @Published private(set) var toast: Toast?
     /// Sabit sekme klasörleri (Arc'taki gibi).
     @Published private(set) var folders: [TabFolder] = []
@@ -1534,19 +1537,14 @@ final class BrowserStore: ObservableObject {
         }
     }
 
-    /// Arc'taki "Capture" gibi: sayfanın görünen kısmının ekran görüntüsü panoya kopyalanır.
-    func captureScreenshot(of tab: BrowserTab?) {
-        guard let tab, tab.displayURL != nil else { return }
-        tab.webView.takeSnapshot(with: nil) { [weak self] image, _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                guard let image else { self.showToast("Couldn't take a screenshot", icon: "exclamationmark.triangle"); return }
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.writeObjects([image])
-                NSSound(named: "Grab")?.play()
-                self.showToast("Screenshot copied to clipboard", icon: "camera.viewfinder")
-            }
-        }
+    func beginCapture(_ session: CaptureSession) {
+        withAnimation(.easeOut(duration: 0.18)) { captureSession = session }
+    }
+
+    func endCapture() {
+        guard let session = captureSession else { return }
+        session.tab.webView.ignoreMouse(false)
+        withAnimation(.easeOut(duration: 0.18)) { captureSession = nil }
     }
 
     /// Safari'nin Web Denetçisi (öğe incele, konsol, ağ).
@@ -1749,8 +1747,13 @@ final class BrowserStore: ObservableObject {
 
     /// `undoing` verilirse bildirimde "Undo" düğmesi çıkar ve bildirim daha uzun durur.
     func showToast(_ message: String, icon: String, undoing batch: ClosedBatch? = nil) {
-        withAnimation(Self.snappy) { toast = Toast(message: message, icon: icon, action: batch.map { .undoClosing($0.id) }) }
-        dismissToast(after: batch == nil ? 1.8 : 6)
+        showToast(message, icon: icon, action: batch.map { .undoClosing($0.id) })
+    }
+
+    /// `action` verilirse bildirimde düğme çıkar.
+    func showToast(_ message: String, icon: String, action: Toast.Action?) {
+        withAnimation(Self.snappy) { toast = Toast(message: message, icon: icon, action: action) }
+        dismissToast(after: action == nil ? 1.8 : 6)
     }
 
     /// Sayfa tıklama olmadan pencere açmak istedi.
@@ -1766,6 +1769,9 @@ final class BrowserStore: ObservableObject {
         case .undoClosing(let id): undoClosing(id)
         case .allowPopups(let id):
             tabs.first { $0.id == id }?.allowPopups()
+            withAnimation(Self.snappy) { toast = nil }
+        case .reveal(let file):
+            NSWorkspace.shared.activateFileViewerSelecting([file])
             withAnimation(Self.snappy) { toast = nil }
         }
     }
@@ -1928,6 +1934,7 @@ final class BrowserStore: ObservableObject {
         pendingSplitFromID = nil
         let edits = editCurrentTab && selectedTab != nil
         if isPaletteVisible, paletteEditsCurrentTab == edits { return }
+        if captureSession?.tab.isMini == false { endCapture() }
         HistoryStore.shared.prepareSearch()
         discardPrerender()
         paletteSession += 1
@@ -2214,6 +2221,7 @@ final class BrowserStore: ObservableObject {
                 if !event.isARepeat, !event.modifierFlags.contains(.command) {
                     Self.webTab(containing: event.window?.firstResponder as? NSView)?.noteInteraction()
                 }
+                if self.handleCaptureKey(event) { return true }
                 if self.handleSwitcherKey(event) { return true }
                 if self.handleZoomKey(event) { return true }
                 // Esc çoklu seçimi bırakır (ad yazılırken ya da çubuk açıkken onlara kalır).
@@ -2549,11 +2557,14 @@ struct Toast: Equatable, Identifiable {
         case undoClosing(UUID)
         /// Sekmedeki sitenin açılır pencerelerine izin verir.
         case allowPopups(UUID)
+        /// Kaydedilen dosyayı Finder'da gösterir.
+        case reveal(URL)
 
         var title: String {
             switch self {
             case .undoClosing: "Undo"
             case .allowPopups: "Always Allow"
+            case .reveal: "Show"
             }
         }
     }
