@@ -22,7 +22,7 @@ final class BookmarkStore: ObservableObject {
 
     @Published private(set) var bookmarks: [Bookmark] = []
     @Published private(set) var folders: [String] = []
-    private let fileURL: URL
+    private var file: SavedFile
 
     private struct Saved: Codable {
         var bookmarks: [Bookmark]
@@ -33,11 +33,20 @@ final class BookmarkStore: ObservableObject {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Mira", isDirectory: true)
         try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
-        fileURL = support.appendingPathComponent("bookmarks.json")
-        if let data = try? Data(contentsOf: fileURL), let saved = try? JSONDecoder().decode(Saved.self, from: data) {
+        file = SavedFile(url: support.appendingPathComponent("bookmarks.json"))
+        if let saved = file.load(Saved.self, recover: Self.recover) {
             bookmarks = saved.bookmarks
             folders = saved.folders
         }
+    }
+
+    /// Klasör listesi okunamıyorsa yer imlerinin klasörlerinden yeniden kurulur.
+    private static func recover(from data: Data) -> Saved {
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        var saved = Saved(bookmarks: SavedFile.records(Bookmark.self, in: data),
+                          folders: (json?["folders"] as? [Any] ?? []).compactMap { $0 as? String })
+        for folder in saved.bookmarks.compactMap(\.folder) where !saved.folders.contains(folder) { saved.folders.append(folder) }
+        return saved
     }
 
     // MARK: - Sorgular
@@ -132,9 +141,7 @@ final class BookmarkStore: ObservableObject {
     }
 
     private func save() {
-        let saved = Saved(bookmarks: bookmarks, folders: folders)
-        guard let data = try? JSONEncoder().encode(saved) else { return }
-        try? data.write(to: fileURL, options: .atomic)
+        file.save(Saved(bookmarks: bookmarks, folders: folders))
     }
 
     // MARK: - İçe ve dışa aktarma

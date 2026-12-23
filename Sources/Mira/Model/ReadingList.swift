@@ -22,16 +22,14 @@ final class ReadingList: ObservableObject {
     static let shared = ReadingList()
 
     @Published private(set) var items: [ReadingItem] = []
-    private let fileURL: URL
+    private var file: SavedFile
 
     private init() {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Mira", isDirectory: true)
         try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
-        fileURL = support.appendingPathComponent("reading-list.json")
-        if let data = try? Data(contentsOf: fileURL), let saved = try? JSONDecoder().decode([ReadingItem].self, from: data) {
-            items = saved
-        }
+        file = SavedFile(url: support.appendingPathComponent("reading-list.json"))
+        items = file.load([ReadingItem].self) { SavedFile.records(ReadingItem.self, in: $0) } ?? []
     }
 
     var unreadCount: Int { items.filter { !$0.isRead }.count }
@@ -80,10 +78,7 @@ final class ReadingList: ObservableObject {
         save()
     }
 
-    private func save() {
-        guard let data = try? JSONEncoder().encode(items) else { return }
-        try? data.write(to: fileURL, options: .atomic)
-    }
+    private func save() { file.save(items) }
 
     private static func same(_ a: URL, _ b: URL) -> Bool {
         func normalized(_ url: URL) -> String {

@@ -17,20 +17,20 @@ final class HistoryStore: ObservableObject {
     private var entries: [String: HistoryEntry] = [:]
     private var saveTask: Task<Void, Never>?
     private let maxEntries = 5000
-    private let fileURL: URL
+    private var file: SavedFile
 
     private init() {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Mira", isDirectory: true)
         try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
-        fileURL = support.appendingPathComponent("history.json")
+        let fileURL = support.appendingPathComponent("history.json")
         // Eski adla (Nova) tutulan geçmişi bir kez taşı.
         let legacy = support.deletingLastPathComponent().appendingPathComponent("Nova/history.json")
         if !FileManager.default.fileExists(atPath: fileURL.path), FileManager.default.fileExists(atPath: legacy.path) {
             try? FileManager.default.copyItem(at: legacy, to: fileURL)
         }
-        if let data = try? Data(contentsOf: fileURL),
-           let saved = try? JSONDecoder().decode([HistoryEntry].self, from: data) {
+        file = SavedFile(url: fileURL)
+        if let saved = file.load([HistoryEntry].self, recover: { SavedFile.records(HistoryEntry.self, in: $0) }) {
             entries = Dictionary(saved.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
@@ -178,6 +178,7 @@ final class HistoryStore: ObservableObject {
 
     func clear() {
         onErase?(nil)
+        file.removeAsideCopies()
         objectWillChange.send()
         entries.removeAll()
         dropIndex()
@@ -222,8 +223,7 @@ final class HistoryStore: ObservableObject {
     func saveNow() {
         saveTask?.cancel()
         saveTask = nil
-        let data = try? JSONEncoder().encode(Array(entries.values))
-        try? data?.write(to: fileURL, options: .atomic)
+        file.save(Array(entries.values))
     }
 
     private func scheduleSave() {
