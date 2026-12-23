@@ -260,25 +260,23 @@ final class ExtensionManager: NSObject, ObservableObject {
         let outputData = pipe.fileHandleForReading.readDataToEndOfFile()
         inspect.waitUntilExit()
         guard inspect.terminationStatus == 0 else { throw ExtensionError.unreadableArchive }
-        let text = String(decoding: outputData, as: UTF8.self)
+        // İlk iki satır arşivin özeti, son satır toplamdır; aradakilerin her biri bir dosyadır. Tanınmayan bir satır
+        // atlanmaz, arşiv reddedilir: atlanan satır denetlenmemiş bir yol demektir.
+        let lines = String(decoding: outputData, as: UTF8.self).split(separator: "\n")
+        guard lines.count > 3, let count = lines[1].split(separator: " ").last.flatMap({ Int($0) }),
+              count == lines.count - 3 else { throw ExtensionError.unreadableArchive }
         var totalSize = 0.0
-        for line in text.split(separator: "\n") {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            // zipinfo -l satırları izin bayraklarıyla başlar: örn. "lrwxr-xr-x" (symlink) veya "-rw-r--r--"
-            guard trimmed.count > 10 else { continue }
-            let first = trimmed.first
-            guard first == "-" || first == "d" || first == "l" else { continue }
-            if first == "l" { throw ExtensionError.unsafeArchive }
-            // Satır sonundaki dosya yolunu ayıkla (9 sütundan sonra gelir)
-            let parts = trimmed.split(separator: " ", maxSplits: 9, omittingEmptySubsequences: true)
-            if parts.count >= 10 {
-                // Küçük görünüp diski dolduracak kadar açılan arşivler reddedilir.
-                totalSize += Double(parts[3]) ?? 0
-                guard totalSize < 1_000_000_000 else { throw ExtensionError.tooLarge }
-                let entryPath = String(parts[9])
-                if entryPath.hasPrefix("/") || entryPath.split(separator: "/").contains("..") {
-                    throw ExtensionError.unsafeArchive
-                }
+        for line in lines[2..<(lines.count - 1)] {
+            // "-rw-r--r--  2.0 unx  100 b-  100 stor 80-Jan-01 00:00 yol". Dosya türü yazılmamış girdiler "?" ile başlar.
+            let parts = line.split(separator: " ", maxSplits: 9, omittingEmptySubsequences: true)
+            guard parts.count == 10, let size = Double(parts[3]) else { throw ExtensionError.unreadableArchive }
+            guard let kind = line.first, "-?d".contains(kind) else { throw ExtensionError.unsafeArchive }
+            // Küçük görünüp diski dolduracak kadar açılan arşivler reddedilir.
+            totalSize += size
+            guard totalSize < 1_000_000_000 else { throw ExtensionError.tooLarge }
+            let path = parts[9]
+            if path.hasPrefix("/") || path.split(whereSeparator: { "/\\".contains($0) }).contains("..") {
+                throw ExtensionError.unsafeArchive
             }
         }
     }
