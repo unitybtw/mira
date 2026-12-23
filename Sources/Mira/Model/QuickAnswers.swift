@@ -6,6 +6,7 @@ enum SiteShortcuts {
         let keyword: String
         let site: String
         let name: String
+        var custom: CustomShortcut?
     }
 
     static let all: [Shortcut] = [
@@ -29,17 +30,28 @@ enum SiteShortcuts {
     ]
 
     /// "yt kedi" → (YouTube, "kedi"). Yalnızca anahtar kelime yazıldıysa sorgu boştur.
+    @MainActor
     static func match(_ text: String) -> (Shortcut, String)? {
         let parts = text.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
-        guard let first = parts.first, let shortcut = all.first(where: { $0.keyword == first.lowercased() }) else { return nil }
+        guard let first = parts.first, let shortcut = shortcut(for: first.lowercased()) else { return nil }
         let rest = parts.count > 1 ? String(parts[1]).trimmingCharacters(in: .whitespaces) : ""
         // "x" ya da "r" tek başına yazılınca kısayol değil, normal arama sayılır.
         if rest.isEmpty && shortcut.keyword.count < 2 { return nil }
         return (shortcut, rest)
     }
 
+    /// Kullanıcının kısayolu aynı kelimenin hazır kısayolundan önce gelir.
+    @MainActor
+    private static func shortcut(for keyword: String) -> Shortcut? {
+        if let custom = CustomShortcuts.shared.all.first(where: { $0.keyword == keyword }) {
+            return Shortcut(keyword: keyword, site: "", name: custom.name, custom: custom)
+        }
+        return all.first { $0.keyword == keyword }
+    }
+
     @MainActor
     static func url(for shortcut: Shortcut, query: String) -> URL {
+        if let custom = shortcut.custom { return custom.url(for: query) ?? URLInput.searchURL(for: query) }
         let language = PageTranslator.defaultTarget.languageCode?.identifier ?? "en"
         return AgentSites.url(site: shortcut.site, query: query, language: language).0
     }

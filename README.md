@@ -60,6 +60,7 @@
 - **Clear Error Pages** — When a page can't open, Mira says why and what to do, and reopens it by itself once you're back online.
 - **Back/Forward History** — Hold or right-click the arrows to jump to any earlier page.
 - **Find in Page (`⌘F`)** — Shows how many matches there are and which one you're on, in private and small windows too.
+- **Search Shortcuts** — Type a keyword and your search to go straight to a site's results; add your own in Settings.
 - **Tab Switcher (`⌃Tab`)**, **Tab Hover Previews**, **Tab Sleeping** (memory saver), **Duplicate Tab Cleanup**, and **Unread Notification Badges**.
 
 ### Privacy & Security

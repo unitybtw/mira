@@ -69,7 +69,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     /// Bölümdeki ayarların adları; arama bunları bulur ve sonuçta gösterir.
     var settings: [String] {
         switch self {
-        case .general: ["Default browser", "Search engine", "Search suggestions", "Import from Arc", "Import bookmarks"]
+        case .general: ["Default browser", "Search engine", "Search suggestions", "Search shortcuts", "Import from Arc", "Import bookmarks"]
         case .tabs: ["Archive unused tabs", "Put unused tabs to sleep", "Picture in Picture", "Preload the top suggestion"]
         case .links: ["Open links from other apps", "Link routing"]
         case .appearance: ["Light and dark mode", "Sidebar style"]

@@ -43,6 +43,8 @@ struct GeneralSettings: View {
                     .settingsFooter()
             }
 
+            SearchShortcutsSection()
+
             Section("Import") {
                 LabeledContent {
                     Button("Import…") {
@@ -85,6 +87,74 @@ struct GeneralSettings: View {
     private func report(_ count: Int) {
         withAnimation(BrowserStore.snappy) {
             bookmarkResult = count == 0 ? "No new bookmarks found" : "Added \(count) bookmark\(count == 1 ? "" : "s")"
+        }
+    }
+}
+
+/// Kişisel arama kısayolları: "docs swift" yazınca o sitede aranır.
+private struct SearchShortcutsSection: View {
+    @ObservedObject private var shortcuts = CustomShortcuts.shared
+    @ViewState private var keyword = ""
+    @ViewState private var address = ""
+    @ViewState private var problem: CustomShortcut.Problem?
+    @ViewState private var showsBuiltIn = false
+
+    var body: some View {
+        Section {
+            ForEach(shortcuts.all) { shortcut in
+                HStack(spacing: 10) {
+                    if let home = shortcut.home { PanelIcon(url: home, name: shortcut.name, size: 20) }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(shortcut.name)
+                        Text(shortcut.template)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    Spacer()
+                    Text(shortcut.keyword).foregroundStyle(.secondary)
+                    Button {
+                        withAnimation(BrowserStore.snappy) { shortcuts.remove(shortcut) }
+                    } label: {
+                        Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .tooltip("Remove “\(shortcut.keyword)”")
+                }
+            }
+            HStack {
+                TextField("Keyword", text: $keyword, prompt: Text("docs"))
+                    .labelsHidden()
+                    .frame(width: 80)
+                    .onSubmit(add)
+                TextField("Address", text: $address, prompt: Text("example.com/search?q=%s"))
+                    .labelsHidden()
+                    .onSubmit(add)
+                Button("Add", action: add)
+                    .disabled(keyword.isEmpty || address.isEmpty)
+            }
+            DisclosureGroup("Built-in shortcuts", isExpanded: $showsBuiltIn) {
+                ForEach(SiteShortcuts.all, id: \.keyword) { LabeledContent($0.name, value: $0.keyword) }
+            }
+        } header: {
+            Text("Search Shortcuts")
+        } footer: {
+            Text(problem?.rawValue ?? "Type the keyword and a space in the address bar to search that site. %s stands for what you type.")
+                .foregroundStyle(problem == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
+                .settingsFooter()
+        }
+        .onChange(of: keyword + address) { problem = nil }
+    }
+
+    private func add() {
+        switch CustomShortcut.make(keyword: keyword, address: address) {
+        case .success(let shortcut):
+            withAnimation(BrowserStore.snappy) { shortcuts.add(shortcut) }
+            keyword = ""
+            address = ""
+        case .failure(let invalid):
+            problem = invalid.problem
         }
     }
 }
