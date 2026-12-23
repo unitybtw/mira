@@ -277,6 +277,8 @@ struct PaletteResults {
         store.tabs
             .compactMap { tab -> (BrowserTab, Double)? in
                 guard tab.id != store.selectedTab?.id else { return nil }
+                // Yan yana yalnızca aynı alandaki sekmeler ve favoriler durabilir.
+                if store.isChoosingSplitTab, !tab.isFavorite, tab.spaceID != store.currentSpaceID { return nil }
                 return TextMatch.score(needle, .init(title: tab.title, url: tab.displayURL)).map { (tab, $0) }
             }
             .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.lastActive > $1.0.lastActive }
