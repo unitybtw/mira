@@ -330,11 +330,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     func sleepIfIdle() async {
         guard isLoaded, !isSleeping, !isCapturing, !(media?.isPlaying ?? false), !isPrivate, reader == nil,
               !PiPController.shared.isShowing(self) else { return }
-        let js = """
-        return [...document.querySelectorAll('input:not([type=hidden]):not([type=search]):not([type=checkbox]):not([type=radio]), textarea, [contenteditable=""], [contenteditable=true]')]
-          .some(el => el.isContentEditable ? (el.innerText || '').trim().length > 0 && el !== document.body : (el.value || '') !== (el.defaultValue || ''));
-        """
-        let hasEdits = (try? await webView.callAsyncJavaScript(js, contentWorld: .defaultClient)) as? Bool ?? true
+        let hasEdits = await hasTypedText()
         // Bekleme sırasında sekme yeniden açılmış, bölünmüş görünüme girmiş veya medya başlamış olabilir.
         guard !hasEdits, isLoaded, !isCapturing, !(media?.isPlaying ?? false), reader == nil,
               !PiPController.shared.isShowing(self),
@@ -343,6 +339,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
               AIPresence.shared.agentTabID != id else { return }
         unload(resetToPinnedURL: false)
         isSleeping = true
+    }
+
+    /// Sayfada gönderilmemiş bir yazı var mı? Sayfa yanıt vermiyorsa var sayılır.
+    func hasTypedText() async -> Bool {
+        let js = """
+        return [...document.querySelectorAll('input:not([type=hidden]):not([type=search]):not([type=checkbox]):not([type=radio]), textarea, [contenteditable=""], [contenteditable=true]')]
+          .some(el => el.isContentEditable ? (el.innerText || '').trim().length > 0 && el !== document.body : (el.value || '') !== (el.defaultValue || ''));
+        """
+        return (try? await webView.callAsyncJavaScript(js, contentWorld: .defaultClient)) as? Bool ?? true
     }
 
     /// Sekmenin veri deposu (profil) değişti: sayfa yeni depoyla yeniden açılır.

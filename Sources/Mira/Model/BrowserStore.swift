@@ -662,13 +662,27 @@ final class BrowserStore: ObservableObject {
         let hours = Preferences.shared.archiveAfterHours
         guard hours > 0 else { return }
         let limit = Date().addingTimeInterval(-Double(hours) * 60 * 60)
-        let stale = tabs.filter {
-            !$0.isPinned && !$0.isFavorite && $0.lastActive < limit
-                && $0.id != selectedID && !(split?.contains($0.id) ?? false)
-                // Arka planda müzik çalan, ajanın çalıştığı ya da önizlemede açık sekme arşivlenmez.
-                && !($0.media?.isPlaying ?? false) && $0.id != nowPlayingID
-                && $0.id != AIPresence.shared.agentTabID && $0 !== peekTab
+        archiveTabs(tabs.filter { !$0.isLoaded && isStale($0, before: limit) })
+        let loaded = tabs.filter { $0.isLoaded && isStale($0, before: limit) }
+        guard !loaded.isEmpty else { return }
+        Task { @MainActor [weak self] in
+            // Yarım kalmış bir form ya da mesaj arşivlenmez; yazılanlar geri getirilemezdi.
+            var empty: [BrowserTab] = []
+            for tab in loaded where !(await tab.hasTypedText()) { empty.append(tab) }
+            guard let self else { return }
+            self.archiveTabs(empty.filter { tab in self.tabs.contains { $0 === tab } && self.isStale(tab, before: limit) })
         }
+    }
+
+    private func isStale(_ tab: BrowserTab, before limit: Date) -> Bool {
+        !tab.isPinned && !tab.isFavorite && tab.lastActive < limit
+            && tab.id != selectedID && !(split?.contains(tab.id) ?? false)
+            // Arka planda müzik çalan, görüşmede olan, ajanın çalıştığı ya da önizlemede açık sekme arşivlenmez.
+            && !(tab.media?.isPlaying ?? false) && !tab.isCapturing && tab.id != nowPlayingID
+            && tab.id != AIPresence.shared.agentTabID && tab !== peekTab
+    }
+
+    private func archiveTabs(_ stale: [BrowserTab]) {
         guard !stale.isEmpty else { return }
         addToArchive(stale)
         stale.forEach { ExtensionManager.shared.didClose($0) }
