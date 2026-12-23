@@ -1324,13 +1324,30 @@ final class BrowserStore: ObservableObject {
         scheduleSave()
     }
 
-    func deleteSpace(_ id: UUID) {
+    /// Alanı silmeden önce ne olacağını söyler; içi boş alan sorulmadan silinir.
+    func confirmDeleteSpace(_ space: Space) {
+        let count = tabs.count { !$0.isFavorite && $0.spaceID == space.id }
+        guard count > 0 || space.isIsolated else { deleteSpace(space.id); return }
+        var effects: [String] = []
+        if count > 0 { effects.append("Its \(count == 1 ? "tab closes and moves" : "\(count) tabs close and move") to the Archive in the Library.") }
+        if space.isIsolated { effects.append("Its separate session is deleted, so you'll be signed out of the sites you use there.") }
+        effects.append("The space and its folders can't be brought back.")
+        let alert = NSAlert()
+        alert.messageText = "Delete “\(space.name)”?"
+        alert.informativeText = effects.joined(separator: " ")
+        alert.addButton(withTitle: "Delete Space").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        if alert.runModal() == .alertFirstButtonReturn { deleteSpace(space.id) }
+    }
+
+    private func deleteSpace(_ id: UUID) {
         guard spaces.count > 1, let index = spaces.firstIndex(where: { $0.id == id }) else { return }
         if id == currentSpaceID {
             let neighbor = spaces[index == 0 ? 1 : index - 1]
             withAnimation(Self.spring) { moveToSpace(neighbor.id) }
         }
         let removed = tabs.filter { !$0.isFavorite && $0.spaceID == id }
+        addToArchive(removed)
         removed.forEach { ExtensionManager.shared.didClose($0) }
         let wasIsolated = spaces[index].isIsolated
         let removedIDs = Set(removed.map(\.id))

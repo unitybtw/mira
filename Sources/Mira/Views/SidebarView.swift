@@ -1439,7 +1439,7 @@ struct SpaceContextMenu: View {
         ))
         if store.spaces.count > 1 {
             Divider()
-            Button("Delete Space") { store.deleteSpace(space.id) }
+            Button("Delete Space…") { store.confirmDeleteSpace(space) }
         }
     }
 }
