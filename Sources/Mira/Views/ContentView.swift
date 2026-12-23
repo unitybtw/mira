@@ -225,9 +225,10 @@ private struct PeekView: View {
             VStack(spacing: Theme.usesGlass ? 2 : 0) {
                 HStack(spacing: 8) {
                     FaviconView(tab: tab, size: 14)
-                    Text(tab.displayURL?.host()?.replacingOccurrences(of: "www.", with: "") ?? tab.title)
+                    Text(SiteIdentity.display(tab.displayURL) ?? tab.title)
                         .font(.system(size: 12.5, weight: .medium))
                         .lineLimit(1)
+                        .truncationMode(.head)
                     Spacer()
                     PeekButton(systemName: "arrow.up.left.and.arrow.down.right", help: "Open as tab") { store.expandPeek() }
                     PeekButton(systemName: "xmark", help: "Close (Esc)") { store.closePeek() }

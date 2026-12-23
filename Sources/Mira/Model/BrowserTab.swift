@@ -71,6 +71,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Bu sürede geçmişe yazılmaz, izin/diyalog/indirme/açılır pencere istekleri sessizce reddedilir.
     var isPrerender = false
 
+    /// Kullanıcının başlattığı gezinme (adres, yer imi, geri, yenile). Sayfa kendisi başka bir yere giderse nil olur.
+    private var ownNavigation: WKNavigation?
+    /// Başka bir sayfanın açtığı pencere: ilk sayfası gelene kadar içini açan sayfa doldurabilir.
+    private var isPopup: Bool
+
     /// Oturum geri yüklenirken sekme, seçilene kadar yüklenmez.
     private var pendingURL: URL?
     /// Uyutulan ya da kapatılıp geri getirilen sekmenin geri/ileri geçmişi; sayfa yüklenirken uygulanır.
@@ -95,7 +100,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     private static func siteKey(_ url: URL) -> String {
-        (url.host() ?? "").replacingOccurrences(of: "www.", with: "")
+        SiteIdentity.display(url) ?? ""
     }
 
     init(
@@ -115,6 +120,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         self.spaceID = spaceID
         self.store = store
         self.placeholderTitle = title
+        isPopup = configuration != nil && url == nil
         webView = WKWebView(
             frame: .zero,
             configuration: configuration ?? BrowserTab.makeConfiguration(
@@ -130,7 +136,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 load(url)
             } else {
                 pendingURL = url
-                updateTitle(nil, nil)
+                updateTitle(nil)
                 fetchFavicon(from: URL(string: "/favicon.ico", relativeTo: url)?.absoluteURL, host: url.host())
             }
         }
@@ -178,7 +184,25 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         isWaking = false
         // Aynı adres yeniden deneniyorsa hata ekranı sonuç belli olana kadar yerinde kalır.
         if let failure, failure.url != url { self.failure = nil }
-        webView.load(URLRequest(url: url))
+        track(webView.load(URLRequest(url: url)))
+    }
+
+    private func track(_ navigation: WKNavigation?) {
+        ownNavigation = navigation
+        refreshURL()
+    }
+
+    /// Kullanıcının gittiği adres hemen görünür. Sayfanın kendi başlattığı gezinmede ise hedef yanıt verene kadar
+    /// ekrandaki sayfanın adresi kalır: yoksa bir sayfa, yanıt vermeyen bir sitenin adresi altında kendi içeriğini gösterebilirdi.
+    private var shownURL: URL? {
+        if ownNavigation != nil { return webView.url }
+        return webView.committedURL ?? (isPopup ? nil : webView.url)
+    }
+
+    private func refreshURL() {
+        let next = shownURL
+        if url != next { url = next }
+        updateTitle(webView.title)
     }
 
     private func fail(_ failure: PageFailure) {
@@ -186,7 +210,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         isWaking = false
         reader = nil
         cancelPermissionRequest()
-        updateTitle(webView.title, webView.url)
+        updateTitle(webView.title)
         store?.scheduleSave()
     }
 
@@ -194,7 +218,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     func dismissFailure() {
         guard failure != nil else { return }
         failure = nil
-        updateTitle(webView.title, webView.url)
+        updateTitle(webView.title)
     }
 
     /// Önceden yüklenen sekme listeye alındı: yükleme bittiyse geçmişe ve eklentilere şimdi bildirilir.
@@ -207,7 +231,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             reload()
             return
         }
-        guard !webView.isLoading, let url = webView.url else { return }
+        guard !webView.isLoading, let url = webView.committedURL else { return }
         if !isPrivate { HistoryStore.shared.record(url: url, title: webView.title ?? "") }
         ExtensionManager.shared.didChange(self, [.loading, .title, .URL])
         PageTranslator.shared.pageDidLoad(self)
@@ -277,7 +301,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         replaceWebView()
         pendingURL = target
         pendingState = state
-        updateTitle(nil, nil)
+        updateTitle(nil)
     }
 
     /// Sayfanın küçük görüntüsünü alır (yalnızca sayfa ekrandayken çalışır).
@@ -323,7 +347,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             load(target)
         } else {
             pendingURL = target
-            updateTitle(nil, nil)
+            updateTitle(nil)
         }
     }
 
@@ -348,6 +372,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         old.removeFromSuperview()
         old.loadHTMLString("", baseURL: nil)
         resetMedia()
+        ownNavigation = nil
+        isPopup = false
         objectWillChange.send()
         let dataStore = isPrivate ? .nonPersistent() : (store?.dataStore(forSpace: spaceID, favorite: isFavorite) ?? .default())
         webView = WKWebView(frame: .zero, configuration: BrowserTab.makeConfiguration(dataStore: dataStore))
@@ -562,18 +588,18 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var canStepBack: Bool { canGoBack || hidesPageUnderFailure }
 
     func goBack() {
-        if hidesPageUnderFailure { dismissFailure() } else { webView.goBack() }
+        if hidesPageUnderFailure { dismissFailure() } else { track(webView.goBack()) }
     }
 
-    func goForward() { webView.goForward() }
+    func goForward() { track(webView.goForward()) }
 
     func reload() {
-        if let failure, failure.kind != .crashed { load(failure.url) } else { webView.reload() }
+        if let failure, failure.kind != .crashed { load(failure.url) } else { track(webView.reload()) }
     }
 
     /// Önbelleği atlayarak yeniler: site eski dosyaları göstermekte ısrar ederse.
     func reloadIgnoringCache() {
-        if let failure, failure.kind != .crashed { load(failure.url) } else { webView.reloadFromOrigin() }
+        if let failure, failure.kind != .crashed { load(failure.url) } else { track(webView.reloadFromOrigin()) }
     }
 
     func stopLoading() {
@@ -604,7 +630,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     func historySteps(back: Bool) -> [HistoryStep] {
         let list = webView.backForwardList
         var steps: [HistoryStep] = (back ? list.backList.reversed() : list.forwardList).prefix(15).map { item in
-            HistoryStep(title: Self.title(of: item), url: item.url) { [weak self] in _ = self?.webView.go(to: item) }
+            HistoryStep(title: Self.title(of: item), url: item.url) { [weak self] in self?.track(self?.webView.go(to: item)) }
         }
         if back, hidesPageUnderFailure, let current = list.currentItem {
             steps.insert(HistoryStep(title: Self.title(of: current), url: current.url) { [weak self] in self?.dismissFailure() }, at: 0)
@@ -651,14 +677,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     private func setZoom(_ value: CGFloat) {
         webView.pageZoom = value
-        if !isPrivate { SiteZoom.set(value, for: webView.url?.host()) }
+        if !isPrivate { SiteZoom.set(value, for: webView.committedURL?.host()) }
         let icon = value > 1 ? "plus.magnifyingglass" : value < 1 ? "minus.magnifyingglass" : "magnifyingglass"
         store?.showToast("Zoom \(Int((value * 100).rounded()))%", icon: icon)
     }
 
     /// Yeni sayfaya geçince o sitenin kayıtlı yakınlaştırması uygulanır.
     private func applySiteZoom() {
-        let zoom = SiteZoom.value(for: webView.url?.host())
+        let zoom = SiteZoom.value(for: webView.committedURL?.host())
         if abs(webView.pageZoom - zoom) > 0.001 { webView.pageZoom = zoom }
     }
 
@@ -674,7 +700,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         let operation = webView.printOperation(with: info)
         operation.showsPrintPanel = true
         operation.showsProgressPanel = true
-        operation.jobTitle = title.isEmpty ? (webView.url?.host() ?? "Mira") : title
+        operation.jobTitle = title.isEmpty ? (webView.committedURL?.host() ?? "Mira") : title
         // WKWebView'in yazdırma görünümü boyutsuz gelirse sayfalar boş çıkar.
         operation.view?.frame = webView.bounds
         operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
@@ -686,13 +712,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         cancellables.removeAll()
         // Her yayın bu sekmeyi gösteren görünümleri (kenar çubuğu satırı, sayfa kartı) yeniden çizdirir;
         // bu yüzden yalnızca değer gerçekten değişince yayınlanır.
-        webView.publisher(for: \.title)
-            .combineLatest(webView.publisher(for: \.url))
-            .sink { [weak self] title, url in self?.updateTitle(title, url) }
-            .store(in: &cancellables)
-
+        webView.publisher(for: \.title).removeDuplicates()
+            .sink { [weak self] in self?.updateTitle($0) }.store(in: &cancellables)
         webView.publisher(for: \.url).removeDuplicates()
-            .sink { [weak self] in if self?.url != $0 { self?.url = $0 } }.store(in: &cancellables)
+            .sink { [weak self] _ in self?.refreshURL() }.store(in: &cancellables)
         webView.publisher(for: \.isLoading).removeDuplicates()
             .sink { [weak self] in if self?.isLoading != $0 { self?.isLoading = $0 } }.store(in: &cancellables)
         // İlerleme çubuğu için %5'lik adımlar yeterli; WebKit yükleme sırasında bu değeri çok sık bildirir.
@@ -743,7 +766,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         webView.setMicrophoneCaptureState(.none, completionHandler: nil)
     }
 
-    private func updateTitle(_ pageTitle: String?, _ pageURL: URL?) {
+    private func updateTitle(_ pageTitle: String?) {
         let next: String
         if let failure {
             next = failure.host
@@ -751,7 +774,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             next = pageTitle
         } else if isWaking || pendingURL != nil, let placeholderTitle, !placeholderTitle.isEmpty {
             next = placeholderTitle
-        } else if let host = pageURL?.host() {
+        } else if let host = shownURL?.host() {
             next = host
         } else {
             next = pendingURL?.host() ?? "New Tab"
@@ -760,7 +783,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     private func updateFaviconFromPage() {
-        guard let pageURL = webView.url, let host = pageURL.host() else {
+        guard let pageURL = webView.committedURL, let host = pageURL.host() else {
             favicon = nil
             faviconHost = nil
             return
@@ -783,7 +806,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             let iconURL = (result as? String).flatMap { URL(string: $0) }
                 ?? URL(string: "/favicon.ico", relativeTo: pageURL)?.absoluteURL
             Task { @MainActor [weak self] in
-                guard let self, self.webView.url?.host() == host else { return }
+                guard let self, self.webView.committedURL?.host() == host else { return }
                 self.fetchFavicon(from: iconURL, host: host)
             }
         }
@@ -849,7 +872,7 @@ extension BrowserTab: WKNavigationDelegate {
         }
 
         if navigationAction.navigationType == .linkActivated, let url = navigationAction.request.url,
-           SiteIdentity.canOpen(url, from: webView.url) {
+           SiteIdentity.canOpen(url, from: webView.committedURL) {
             let flags = navigationAction.modifierFlags
             // Gizli pencerede bağlantılar gizli kalır: yeni gizli pencerede açılır.
             if isPrivate, flags.contains(.command) || flags.contains(.shift) {
@@ -903,7 +926,13 @@ extension BrowserTab: WKNavigationDelegate {
         }
     }
 
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        // Sayfa, kullanıcının başlattığından başka bir gezinme başlattı.
+        if ownNavigation != nil, navigation !== ownNavigation { track(nil) }
+    }
+
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        defer { if navigation === ownNavigation { track(nil) } }
         guard let failure = PageFailure(error: error, attempted: webView.url) else { return }
         fail(failure)
     }
@@ -977,6 +1006,7 @@ extension BrowserTab: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         if failure != nil { failure = nil }
+        track(nil)
         // Yeni sayfaya geçildi: önceki sayfanın medyası ve bekleyen izin isteği artık geçersiz.
         resetMedia()
         cancelPermissionRequest()
@@ -993,16 +1023,16 @@ extension BrowserTab: WKNavigationDelegate {
         if isMuted { MediaCenter.run("setMuted(true)", in: nil, of: webView) }
         if isWaking {
             isWaking = false
-            updateTitle(webView.title, webView.url)
+            updateTitle(webView.title)
         }
         updateFaviconFromPage()
         // Önceden yüklenen sayfa açılana kadar geçmişe ve eklentilere bildirilmez (açılınca bildirilir).
         if isPrerender { return }
-        if !isPrivate, let url = webView.url { HistoryStore.shared.record(url: url, title: webView.title ?? "") }
+        if !isPrivate, let url = webView.committedURL { HistoryStore.shared.record(url: url, title: webView.title ?? "") }
         if store?.peekTab !== self, !isMini { ExtensionManager.shared.didChange(self, [.loading, .title, .URL]) }
         PageTranslator.shared.pageDidLoad(self)
         ReaderMode.checkAvailability(of: self)
-        if !isPrivate { ReadingList.shared.markRead(url: webView.url) }
+        if !isPrivate { ReadingList.shared.markRead(url: webView.committedURL) }
         if store?.selectedID == id {
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(1.2))
@@ -1108,7 +1138,7 @@ extension BrowserTab: WKUIDelegate {
         let target = navigationAction.request.url
         let isBlank = target.map { $0.absoluteString.isEmpty || $0.scheme?.lowercased() == "about" } ?? true
         let scheme = target?.scheme?.lowercased()
-        if scheme == "data" || (scheme == "file" && webView.url?.isFileURL != true) { return nil }
+        if scheme == "data" || (scheme == "file" && webView.committedURL?.isFileURL != true) { return nil }
         guard allowsPopup(navigationAction) else {
             blockPopup(isBlank ? nil : target)
             return nil
@@ -1124,7 +1154,7 @@ extension BrowserTab: WKUIDelegate {
 
     /// Pencere yalnızca gerçek bir tıklama ya da tuşla açılır; betik bir tıklamayla birden çok pencere açamaz.
     private func allowsPopup(_ action: WKNavigationAction) -> Bool {
-        if let host = webView.url?.host(), SitePermissions.shared.allowsPopups(for: host) { return true }
+        if let host = webView.committedURL?.host(), SitePermissions.shared.allowsPopups(for: host) { return true }
         guard SiteIdentity.isUserInitiated(action) else { return false }
         guard action.navigationType == .other else { return true }
         defer { lastPopupAt = Date() }
@@ -1135,14 +1165,14 @@ extension BrowserTab: WKUIDelegate {
         blockedPopups.append(url)
         if blockedPopups.count > 50 { blockedPopups.removeFirst() }
         // Bildirim sayfa başına bir kez çıkar; sonrakiler site panelinde sayılır.
-        guard !announcedBlockedPopup, store?.selectedID == id, let host = webView.url?.host() else { return }
+        guard !announcedBlockedPopup, store?.selectedID == id, let host = webView.committedURL?.host() else { return }
         announcedBlockedPopup = true
         store?.showBlockedPopup(of: self, host: host)
     }
 
     /// Kullanıcı bu sitenin pencerelerine izin verdi: engellenen son pencere açılır, sonrakiler sorulmaz.
     func allowPopups() {
-        guard let host = webView.url?.host() else { return }
+        guard let host = webView.committedURL?.host() else { return }
         if !isPrivate { SitePermissions.shared.setPopups(true, for: host) }
         let url = blockedPopups.compactMap { $0 }.last
         blockedPopups = []
@@ -1219,7 +1249,7 @@ extension BrowserTab: WKUIDelegate {
         if let host = SiteIdentity.host(of: frame, origin: origin, in: webView) {
             alert.messageText = "\(host.isEmpty ? "This page" : host) says:"
         } else {
-            alert.messageText = "An embedded page on \(webView.url?.host() ?? "this site") says:"
+            alert.messageText = "An embedded page on \(webView.committedURL?.host() ?? "this site") says:"
         }
         alert.informativeText = message.count > 2000 ? String(message.prefix(2000)) + "…" : message
         buttons.forEach { alert.addButton(withTitle: $0) }
@@ -1295,17 +1325,17 @@ extension BrowserTab: WKWebExtensionTab {
     }
 
     func reload(fromOrigin: Bool, for context: WKWebExtensionContext, completionHandler: @escaping ((any Error)?) -> Void) {
-        _ = fromOrigin ? webView.reloadFromOrigin() : webView.reload()
+        track(fromOrigin ? webView.reloadFromOrigin() : webView.reload())
         completionHandler(nil)
     }
 
     func goBack(for context: WKWebExtensionContext, completionHandler: @escaping ((any Error)?) -> Void) {
-        webView.goBack()
+        track(webView.goBack())
         completionHandler(nil)
     }
 
     func goForward(for context: WKWebExtensionContext, completionHandler: @escaping ((any Error)?) -> Void) {
-        webView.goForward()
+        track(webView.goForward())
         completionHandler(nil)
     }
 }

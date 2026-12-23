@@ -465,7 +465,7 @@ final class AIAssistant: ObservableObject {
             try Task.checkCancellation()
             if let failure = tab.failure { return (failure.title, "error: the page did not open: \(failure.title)") }
             await PageAgentScript.showCursor(in: webView, label: "Reading…")
-            return ("Opened \(host.replacingOccurrences(of: "www.", with: ""))", "opened \(tab.displayURL?.absoluteString ?? url.absoluteString)")
+            return ("Opened \(SiteIdentity.normalize(host))", "opened \(tab.displayURL?.absoluteString ?? url.absoluteString)")
         case "search":
             guard !text.isEmpty || AgentSites.all.contains(where: { $0.key == site && !$0.home.isEmpty }) else {
                 return ("Missing search text", "error: search needs a query in text")

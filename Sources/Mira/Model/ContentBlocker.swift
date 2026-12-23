@@ -76,7 +76,7 @@ final class ContentBlocker {
     func apply(to webView: WKWebView, host: String? = nil) {
         let controller = webView.configuration.userContentController
         installScript(on: controller)
-        let siteAllows = (host ?? webView.url?.host()).map { SitePermissions.shared.isBlockerEnabled(for: $0) } ?? true
+        let siteAllows = (host ?? webView.committedURL?.host()).map { SitePermissions.shared.isBlockerEnabled(for: $0) } ?? true
         for (category, list) in lists {
             controller.remove(list)
             if isEnabled && siteAllows && isOn(category) { controller.add(list) }

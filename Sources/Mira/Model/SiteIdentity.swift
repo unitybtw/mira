@@ -52,6 +52,12 @@ enum SiteIdentity {
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 
+    /// Arayüzde gösterilen ad. Yalnızca baştaki "www." atılır: her yerdeki "www." atılsaydı
+    /// "pwww.aypal.com" ekranda "paypal.com" görünürdü.
+    static func display(_ url: URL?) -> String? {
+        url?.host().map { $0.lowercased().hasPrefix("www.") ? String($0.dropFirst(4)) : $0 }
+    }
+
     // MARK: Çerçeveler
 
     /// Çerçevenin sunucusu. Kimliği belirsiz gömülü çerçevede (sandbox, data:) nil döner: böyle bir çerçeve
@@ -59,7 +65,7 @@ enum SiteIdentity {
     @MainActor
     static func host(of frame: WKFrameInfo, origin: WKSecurityOrigin, in webView: WKWebView) -> String? {
         if !origin.host.isEmpty { return origin.host }
-        return frame.isMainFrame ? webView.url?.host() ?? "" : nil
+        return frame.isMainFrame ? webView.committedURL?.host() ?? "" : nil
     }
 
     // MARK: Adresler
@@ -85,5 +91,16 @@ enum SiteIdentity {
     static func isUserInitiated(_ action: WKNavigationAction) -> Bool {
         guard action.responds(to: NSSelectorFromString("_isUserInitiated")) else { return true }
         return action.value(forKey: "_isUserInitiated") as? Bool ?? true
+    }
+}
+
+extension WKWebView {
+    private static let knowsCommittedURL = instancesRespond(to: NSSelectorFromString("_committedURL"))
+
+    /// Ekranda gerçekten duran sayfanın adresi; ilk sayfa gelene kadar nil. `url` ise sayfa başka bir yere gitmek
+    /// istediği anda, orası daha yanıt vermeden değişir: izin ve kimlik kararları ona dayanırsa bir sayfa
+    /// yanıt vermeyen bir bankanın adıyla soru sorabilirdi.
+    var committedURL: URL? {
+        Self.knowsCommittedURL ? value(forKey: "_committedURL") as? URL : url
     }
 }

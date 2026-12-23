@@ -1028,7 +1028,7 @@ private struct LiveMiraPreview: View {
                 // Adres hapı
                 HStack(spacing: 5) {
                     Image(systemName: "lock.fill").font(.system(size: 7)).opacity(0.55)
-                    Text(step == .privacy ? (searchEngine.url(for: "").host()?.replacingOccurrences(of: "www.", with: "") ?? "google.com") : "github.com")
+                    Text(step == .privacy ? (SiteIdentity.display(searchEngine.url(for: "")) ?? "google.com") : "github.com")
                         .font(.system(size: 9))
                         .lineLimit(1)
                     Spacer()

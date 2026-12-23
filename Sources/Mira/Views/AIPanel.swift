@@ -215,7 +215,7 @@ private struct PageCard: View {
                 Text(tab.title)
                     .font(.system(size: 12, weight: .medium))
                     .lineLimit(1)
-                Text(tab.displayURL?.host()?.replacingOccurrences(of: "www.", with: "") ?? "")
+                Text(SiteIdentity.display(tab.displayURL) ?? "")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)

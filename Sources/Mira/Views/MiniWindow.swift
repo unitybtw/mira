@@ -152,10 +152,11 @@ struct MiniBrowserView: View {
                         Text(tab.title.isEmpty ? "Loading…" : tab.title)
                             .font(.system(size: 12, weight: .semibold))
                             .lineLimit(1)
-                        Text(tab.displayURL?.host()?.replacingOccurrences(of: "www.", with: "") ?? "")
+                        Text(SiteIdentity.display(tab.displayURL) ?? "")
                             .font(.system(size: 10.5))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
+                            .truncationMode(.head)
                     }
                     Spacer(minLength: 12)
                     MiniButton(systemName: "link", help: "Copy link") { store.copyLink(of: tab) }

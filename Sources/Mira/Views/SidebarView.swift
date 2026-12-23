@@ -370,9 +370,11 @@ private struct AddressText: View {
 
     var body: some View {
         let url = tab.displayURL
-        let host = url?.host()?.replacingOccurrences(of: "www.", with: "")
+        let host = SiteIdentity.display(url)
         Text(host ?? "Search or enter address")
             .lineLimit(1)
+            // Uzun adın sonu görünür: "paypal.com.guvenlik.ornek.com" kime ait olduğunu sonunda söyler.
+            .truncationMode(.head)
             .foregroundStyle(host == nil ? store.theme.secondaryForeground : store.theme.foreground)
             .contentTransition(.opacity)
             .animation(.easeOut(duration: 0.2), value: host)
@@ -1667,7 +1669,7 @@ private struct MiniPlayer: View {
 
             VStack(alignment: .leading, spacing: 1) {
                 FadingText(text: media?.title ?? tab.title, weight: .medium)
-                Text(media?.artist ?? tab.displayURL?.host()?.replacingOccurrences(of: "www.", with: "") ?? "")
+                Text(media?.artist ?? SiteIdentity.display(tab.displayURL) ?? "")
                     .font(.system(size: 11))
                     .foregroundStyle(theme.secondaryForeground)
                     .lineLimit(1)

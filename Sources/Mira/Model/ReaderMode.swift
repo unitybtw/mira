@@ -17,7 +17,7 @@ enum ReaderMode {
 
     /// Sayfa bir makaleye benziyorsa adres çubuğunda okuma modu düğmesi görünür.
     static func checkAvailability(of tab: BrowserTab) {
-        guard let url = tab.webView.url, ["http", "https"].contains(url.scheme ?? ""), url.path().count > 1 else {
+        guard let url = tab.webView.committedURL, ["http", "https"].contains(url.scheme ?? ""), url.path().count > 1 else {
             tab.isReaderAvailable = false
             return
         }
@@ -28,13 +28,13 @@ enum ReaderMode {
         Task { @MainActor [weak tab] in
             guard let tab else { return }
             let count = (try? await tab.webView.callAsyncJavaScript(js, contentWorld: world)) as? Int ?? 0
-            guard tab.webView.url == url else { return }
+            guard tab.webView.committedURL == url else { return }
             tab.isReaderAvailable = count >= 4
         }
     }
 
     static func extract(from tab: BrowserTab) async -> ReaderContent? {
-        guard let url = tab.webView.url,
+        guard let url = tab.webView.committedURL,
               let raw = try? await tab.webView.callAsyncJavaScript(extractor, contentWorld: world) as? String,
               let json = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
               let html = json["html"] as? String, !html.isEmpty else { return nil }

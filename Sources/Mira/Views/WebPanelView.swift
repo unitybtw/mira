@@ -147,7 +147,8 @@ private struct WebPanelContent: View {
             HStack(spacing: 2) {
                 ToolbarIcon(systemName: "chevron.left", help: "Back") { panels.goBack(panel) }
                 ToolbarIcon(systemName: "arrow.clockwise", help: "Reload") { panels.reload(panel) }
-                Text(panel.host)
+                Text(panels.currentHosts[panel.id] ?? panel.host)
+                    .truncationMode(.head)
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)

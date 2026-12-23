@@ -143,7 +143,7 @@ final class PasswordAutofill: NSObject {
             // WKFrameInfo anlık görüntüsü Touch ID sırasında sayfa değişmiş olsa bile güncel kalmaz.
             guard PasswordVault.site(of: frame.securityOrigin.host) == expectedSite else { return }
             if frame.isMainFrame {
-                guard let liveURL = webView.url, let liveHost = liveURL.host(),
+                guard let liveURL = webView.committedURL, let liveHost = liveURL.host(),
                       (liveURL.scheme?.lowercased() == "https" || liveHost == "localhost" || liveHost == "127.0.0.1"),
                       PasswordVault.site(of: liveHost) == expectedSite else { return }
             }

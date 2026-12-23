@@ -27,6 +27,8 @@ final class WebPanels: NSObject, ObservableObject {
     /// Görünen panel; nil ise sağ panel kapalı.
     @Published private(set) var activeID: UUID?
     @Published var isAdding = false
+    /// Paneldeki sayfa başka bir siteye geçtiyse başlıkta o sitenin adı görünür.
+    @Published private(set) var currentHosts: [UUID: String] = [:]
     /// Alanlara göre notlar.
     @Published private(set) var notes: [String: String]
 
@@ -101,6 +103,7 @@ final class WebPanels: NSObject, ObservableObject {
 
     func remove(_ panel: WebPanel) {
         webViews[panel.id] = nil
+        currentHosts[panel.id] = nil
         withAnimation(BrowserStore.snappy) { panels.removeAll { $0.id == panel.id } }
         if activeID == panel.id { show(Self.notesID) }
         save()
@@ -121,7 +124,7 @@ final class WebPanels: NSObject, ObservableObject {
     func goBack(_ panel: WebPanel) { webViews[panel.id]?.goBack() }
 
     func openInTab(_ panel: WebPanel) {
-        let url = webViews[panel.id]?.url ?? panel.url
+        let url = webViews[panel.id]?.committedURL ?? panel.url
         _ = store?.openTab(url: url)
     }
 
@@ -167,7 +170,7 @@ extension WebPanels: WKUIDelegate, WKNavigationDelegate {
     /// Panelde yeni pencere açmak isteyen bağlantılar tarayıcıda yeni sekmede açılır.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if let url = navigationAction.request.url, SiteIdentity.canOpen(url, from: webView.url),
+        if let url = navigationAction.request.url, SiteIdentity.canOpen(url, from: webView.committedURL),
            SiteIdentity.isUserInitiated(navigationAction) { _ = store?.openTab(url: url) }
         return nil
     }
@@ -176,12 +179,18 @@ extension WebPanels: WKUIDelegate, WKNavigationDelegate {
                  decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         // ⌘ + tık: tarayıcıda yeni sekme.
         if navigationAction.navigationType == .linkActivated, navigationAction.modifierFlags.contains(.command),
-           let url = navigationAction.request.url, SiteIdentity.canOpen(url, from: webView.url) {
+           let url = navigationAction.request.url, SiteIdentity.canOpen(url, from: webView.committedURL) {
             _ = store?.openTab(url: url)
             decisionHandler(.cancel)
             return
         }
         decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        guard let id = webViews.first(where: { $0.value === webView })?.key else { return }
+        let host = SiteIdentity.display(webView.committedURL)
+        if currentHosts[id] != host { currentHosts[id] = host }
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {

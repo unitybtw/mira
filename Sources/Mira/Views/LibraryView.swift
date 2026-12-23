@@ -347,7 +347,7 @@ private struct HistoryRow: View {
     @EnvironmentObject private var store: BrowserStore
 
     var body: some View {
-        let host = entry.url.host()?.replacingOccurrences(of: "www.", with: "") ?? entry.url.absoluteString
+        let host = SiteIdentity.display(entry.url) ?? entry.url.absoluteString
         LibraryRow(title: entry.title.isEmpty ? host : entry.title,
                    subtitle: "\(host) · \(entry.lastVisit.formatted(date: .omitted, time: .shortened))") {
             AsyncFavicon(url: entry.url)
@@ -739,7 +739,7 @@ private struct ArchiveRow: View {
     @EnvironmentObject private var store: BrowserStore
 
     var body: some View {
-        let host = entry.url.host()?.replacingOccurrences(of: "www.", with: "") ?? entry.url.absoluteString
+        let host = SiteIdentity.display(entry.url) ?? entry.url.absoluteString
         LibraryRow(title: entry.title.isEmpty ? host : entry.title, subtitle: "\(host) · \(Self.relative(entry.date))") {
             Image(systemName: "globe")
                 .font(.system(size: 13))

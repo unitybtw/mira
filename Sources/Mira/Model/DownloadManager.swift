@@ -263,7 +263,7 @@ final class DownloadManager: NSObject, ObservableObject, WKDownloadDelegate {
         let item = DownloadItem(destination: destination, download: download)
         item.isPrivate = isPrivate
         item.sourceURL = isPrivate ? nil : (response.url ?? download.originalRequest?.url)
-        item.pageURL = isPrivate ? nil : download.webView?.url
+        item.pageURL = isPrivate ? nil : download.webView?.committedURL
         if !isPrivate {
             item.request = download.originalRequest
             item.dataStore = download.webView?.configuration.websiteDataStore

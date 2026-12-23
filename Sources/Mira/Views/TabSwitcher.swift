@@ -45,7 +45,7 @@ private struct SwitcherTile: View {
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
                 .frame(height: 30, alignment: .top)
-            Text(tab.displayURL?.host()?.replacingOccurrences(of: "www.", with: "") ?? "")
+            Text(SiteIdentity.display(tab.displayURL) ?? "")
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)

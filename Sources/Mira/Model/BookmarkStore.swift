@@ -10,7 +10,7 @@ struct Bookmark: Codable, Identifiable, Equatable {
     var folder: String?
     var added = Date()
 
-    var host: String { url.host()?.replacingOccurrences(of: "www.", with: "") ?? url.absoluteString }
+    var host: String { SiteIdentity.display(url) ?? url.absoluteString }
     var displayTitle: String { title.isEmpty ? host : title }
 }
 

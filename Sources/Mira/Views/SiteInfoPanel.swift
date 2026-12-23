@@ -151,7 +151,7 @@ struct SiteInfoPanel: View {
                 Text(displayHost.isEmpty ? tab.title : displayHost)
                     .font(.system(size: 15, weight: .semibold))
                     .lineLimit(1)
-                    .truncationMode(.middle)
+                    .truncationMode(.head)
                 Button {
                     withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) { showsCertificate.toggle() }
                 } label: {

@@ -107,12 +107,12 @@ final class PageTranslator: ObservableObject {
         pending.removeAll { $0.tab === tab }
         phases[tab.id] = nil
         detected[tab.id] = nil
-        guard let url = tab.webView.url, url.scheme?.hasPrefix("http") == true else { return }
+        guard let url = tab.webView.committedURL, url.scheme?.hasPrefix("http") == true else { return }
         let webView = tab.webView
         Task { @MainActor [weak self, weak tab] in
             guard let self, let tab else { return }
             let sample = try? await webView.callAsyncJavaScript(Self.sampleScript, contentWorld: Self.world) as? String
-            guard self.generations[tab.id] == gen, tab.webView.url == url, let sample, sample.count > 40 else { return }
+            guard self.generations[tab.id] == gen, tab.webView.committedURL == url, let sample, sample.count > 40 else { return }
             let recognizer = NLLanguageRecognizer()
             recognizer.processString(sample)
             guard let code = recognizer.dominantLanguage?.rawValue, code != "und" else { return }
