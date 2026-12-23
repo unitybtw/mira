@@ -65,6 +65,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // `swift run` ile paketlenmeden çalıştırıldığında da normal uygulama gibi davransın.
         NSApp.setActivationPolicy(.regular)
         NSApp.activate()
+        MainActor.assumeIsolated { keepShortcutsFresh() }
+    }
+
+    private var keyMonitor: Any?
+
+    /// SwiftUI menü öğelerinin açık/pasif durumunu yalnızca menü açılırken yeniler. Sekme yokken kurulan menüde ⌘R, ⌘D gibi
+    /// kısayollar sekme açılınca da pasif kalırdı; bu yüzden kısayol menüye ulaşmadan hemen önce durumlar tazelenir.
+    @MainActor
+    private func keepShortcutsFresh() {
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if !event.isARepeat, !event.modifierFlags.isDisjoint(with: [.command, .control]) {
+                MainActor.assumeIsolated { Self.refreshMenus() }
+            }
+            return event
+        }
+    }
+
+    @MainActor
+    private static func refreshMenus() {
+        for menu in NSApp.mainMenu?.items.compactMap(\.submenu) ?? [] { menu.delegate?.menuNeedsUpdate?(menu) }
     }
 
     /// İndirme sürerken çıkılırsa dosya yarıda kalır; önce sorulur.
