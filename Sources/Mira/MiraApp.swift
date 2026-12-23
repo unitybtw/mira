@@ -171,6 +171,8 @@ struct BrowserCommands: Commands {
                 .keyboardShortcut("=", modifiers: [.control, .shift])
             Button("Open Address…") { openAddress() }
                 .keyboardShortcut("l")
+            Button("Open File…") { inMainWindow { store.openFiles() } }
+                .keyboardShortcut("o")
             Divider()
             Button("Close Tab") { store.closeSelectedTab() }
                 .keyboardShortcut("w")

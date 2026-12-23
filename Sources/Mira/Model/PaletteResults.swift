@@ -388,6 +388,8 @@ struct PaletteResults {
                           icon: "key.fill", hint: "⌥⌘K"))
         items.append(PaletteItem(id: "shortcuts", kind: .action { store.toggleShortcuts() },
                           title: "Keyboard Shortcuts", icon: "command", hint: "⌘/"))
+        items.append(PaletteItem(id: "open-file", kind: .action { store.openFiles() },
+                          title: "Open File…", subtitle: "Web pages, PDFs, images and text on this Mac", icon: "folder", hint: "⌘O"))
         items.append(PaletteItem(id: "downloads", kind: .action { store.showLibrary(.downloads) },
                           title: "Show Downloads", icon: "arrow.down.circle", hint: "⇧⌘J"))
         items.append(PaletteItem(id: "reading-list", kind: .action { store.showLibrary(.readingList) },

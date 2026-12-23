@@ -47,6 +47,7 @@ struct ShortcutsSheet: View {
             Shortcut(title: "Mute", keys: "⇧⌘M"),
             Shortcut(title: "Print / PDF", keys: "⌘P"),
             Shortcut(title: "Screenshot (area or full page)", keys: "⇧⌘2"),
+            Shortcut(title: "Open file", keys: "⌘O"),
             Shortcut(title: "Web inspector", keys: "⌥⌘I"),
         ]),
         Group(title: "Appearance and Site", icon: "paintbrush.pointed", items: [

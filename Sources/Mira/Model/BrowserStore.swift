@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import SwiftUI
+import UniformTypeIdentifiers
 import WebKit
 
 /// Tüm alanları, sekmeleri, seçimi ve oturum kaydını yöneten merkez.
@@ -1885,6 +1886,20 @@ final class BrowserStore: ObservableObject {
         case .peek: openPeek(url: url)
         }
         NSApp.activate()
+    }
+
+    /// ⌘O: bu Mac'teki web sayfası, PDF, görsel ya da metin dosyaları yeni sekmelerde açılır.
+    func openFiles() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.html, .webArchive, .pdf, .image, .plainText, .json, .xml, .audiovisualContent]
+            + [UTType("public.xhtml")].compactMap { $0 }
+        panel.allowsMultipleSelection = true
+        panel.message = "Choose files to open in Mira"
+        panel.prompt = "Open"
+        guard panel.runModal() == .OK else { return }
+        hidePalette()
+        closeLibrary()
+        for (index, url) in panel.urls.enumerated() { openTab(url: url, select: index == panel.urls.count - 1) }
     }
 
     /// Mini pencereden gelen sekme ana pencerede, bugünün listesinin en üstünde seçilir.

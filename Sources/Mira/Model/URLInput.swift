@@ -6,7 +6,8 @@ enum URLInput {
 
     static func isLikelyURL(_ raw: String) -> Bool {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !text.contains(" ") else { return false }
+        if fileURL(from: text) != nil { return true }
+        guard !text.isEmpty, !text.contains(" "), !text.hasPrefix("/") else { return false }
         if let url = URL(string: text), let scheme = url.scheme?.lowercased(), knownSchemes.contains(scheme) {
             if scheme == "http" || scheme == "https" {
                 return !(url.host()?.isEmpty ?? true)
@@ -25,6 +26,7 @@ enum URLInput {
     @MainActor
     static func url(from raw: String) -> URL {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let file = fileURL(from: text) { return file }
         if isLikelyURL(text) {
             if let url = URL(string: text), let scheme = url.scheme?.lowercased(), knownSchemes.contains(scheme) {
                 return url
@@ -37,6 +39,15 @@ enum URLInput {
             }
         }
         return searchURL(for: text)
+    }
+
+    /// "/Users/…/sayfa.html" ya da "~/Desktop/not.pdf": bu Mac'te gerçekten olan bir dosyanın yolu.
+    private static func fileURL(from text: String) -> URL? {
+        guard text.count > 1, text.hasPrefix("/") || text.hasPrefix("~/") else { return nil }
+        var isDirectory: ObjCBool = false
+        let path = (text as NSString).expandingTildeInPath
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), !isDirectory.boolValue else { return nil }
+        return URL(fileURLWithPath: path)
     }
 
     private static func stripPort(_ authority: String) -> String {
