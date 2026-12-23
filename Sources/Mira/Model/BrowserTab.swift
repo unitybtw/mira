@@ -78,6 +78,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var isPopup: Bool
     /// Açılır pencereyi açan sayfanın sitesi; pencerede henüz sayfa yokken indirmeler onun adına sorulur.
     private var openerHost: String?
+    /// Pencereyi açan sekme; pencere kapanınca ona dönülür.
+    var openerID: UUID?
 
     /// Oturum geri yüklenirken sekme, seçilene kadar yüklenmez.
     private var pendingURL: URL?
@@ -1247,6 +1249,7 @@ extension BrowserTab: WKUIDelegate {
         }
         guard let tab = store?.openTab(url: nil, configuration: configuration, after: self) else { return nil }
         // Pencere, açan sayfanın bir indirme hakkını kullanır; yoksa her yeni pencere sorulmadan bir dosya indirebilirdi.
+        tab.openerID = id
         tab.openerHost = downloadHost
         tab.freeDownloads = claimDownload() ? 1 : 0
         tab.downloadAnswer = downloadAnswer

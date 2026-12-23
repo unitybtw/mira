@@ -51,6 +51,8 @@ final class BrowserStore: ObservableObject {
                         closeFind(clearing: previous)
                     }
                 }
+                // Başka sekmeye geçildikten sonra kapanan pencere kullanıcıyı açan sayfaya geri götürmez.
+                previous?.openerID = nil
             }
             if let selectedID { lastSelection[currentSpaceID] = selectedID }
         }
@@ -451,6 +453,8 @@ final class BrowserStore: ObservableObject {
     /// Kapatılan sekmenin yerine seçilecek komşu: önce açık (yüklü) sekmeler.
     private func nextSelection(replacing tab: BrowserTab, excluding: Set<UUID> = []) -> BrowserTab? {
         let ordered = orderedTabs
+        // Bir sayfanın açtığı pencere (giriş, ödeme) kapanınca onu açan sayfaya dönülür.
+        if let opener = tab.openerID, !excluding.contains(opener), let tab = ordered.first(where: { $0.id == opener }) { return tab }
         let index = ordered.firstIndex { $0.id == tab.id } ?? 0
         let candidates = ordered.enumerated().filter { $0.element.id != tab.id && !excluding.contains($0.element.id) }
         let loaded = candidates.filter { $0.element.isLoaded }
