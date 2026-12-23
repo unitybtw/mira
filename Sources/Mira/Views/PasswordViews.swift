@@ -370,6 +370,8 @@ private struct CredentialRow: View {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
+        // Pano geçmişi tutan uygulamalar bu işareti görünce metni saklamaz.
+        pasteboard.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
         // Kopyalanan şifre 90 saniye sonra panodan silinir (başka bir şey kopyalanmadıysa).
         let changeCount = pasteboard.changeCount
         Task { @MainActor in
