@@ -253,7 +253,15 @@ final class BrowserStore: ObservableObject {
                 if let anchor, !anchor.isFavorite { tab.spaceID = anchor.spaceID }
                 tabs.insert(tab, at: 0)
             }
-            if select { selectedID = tab.id }
+            // Küçük pencereden gelen sekmenin alanı bu arada silinmiş olabilir.
+            if !spaces.contains(where: { $0.id == tab.spaceID }) { tab.spaceID = currentSpaceID }
+            if select {
+                if !tab.isFavorite, tab.spaceID != currentSpaceID {
+                    lastSelection[tab.spaceID] = tab.id
+                    moveToSpace(tab.spaceID)
+                }
+                selectedID = tab.id
+            }
         }
         ExtensionManager.shared.didOpen(tab)
         tab.finishPrerender()
@@ -1309,6 +1317,8 @@ final class BrowserStore: ObservableObject {
     }
 
     func moveTab(_ tab: BrowserTab, toSpace id: UUID) {
+        // Sıradaki sekme, sekme hâlâ yerindeyken seçilir; yoksa komşusu bilinmediğinden listenin başına atlanırdı.
+        leaveSelection(of: [tab])
         withAnimation(Self.spring) {
             objectWillChange.send()
             tab.isFavorite = false
@@ -1317,8 +1327,6 @@ final class BrowserStore: ObservableObject {
             tab.groupID = nil
             tab.spaceID = id
             pruneEmptyGroups()
-            if split?.contains(tab.id) == true { split = nil }
-            if selectedID == tab.id { selectedID = nextSelection(replacing: tab)?.id }
         }
         ensureDataStore(for: tab)
         scheduleSave()
