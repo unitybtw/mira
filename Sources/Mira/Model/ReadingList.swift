@@ -80,12 +80,10 @@ final class ReadingList: ObservableObject {
 
     private func save() { file.save(items) }
 
+    /// Yer imleriyle aynı karşılaştırma; burada "www." de yok sayılır.
     private static func same(_ a: URL, _ b: URL) -> Bool {
         func normalized(_ url: URL) -> String {
-            var string = url.absoluteString
-            if let hash = string.firstIndex(of: "#") { string = String(string[..<hash]) }
-            if string.hasSuffix("/") { string.removeLast() }
-            return string.replacingOccurrences(of: "://www.", with: "://")
+            BookmarkStore.key(url).replacingOccurrences(of: "://www.", with: "://")
         }
         return normalized(a) == normalized(b)
     }

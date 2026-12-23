@@ -71,12 +71,22 @@ final class BookmarkStore: ObservableObject {
         }.prefix(limit))
     }
 
-    /// Adresler karşılaştırılırken sondaki "/" ve "#..." yok sayılır.
-    private static func key(_ url: URL) -> String {
-        var text = url.absoluteString
-        if let hash = text.firstIndex(of: "#") { text = String(text[..<hash]) }
+    /// Adresler karşılaştırılırken sondaki "/" yok sayılır. "#..." ayrı bir sayfa olabilir (Gmail etiketleri), o yüzden kalır.
+    /// Büyük/küçük harf yalnızca şema ve alan adında önemsizdir.
+    static func key(_ url: URL) -> String {
+        var text = url.absoluteString[...], fragment = ""
+        if let hash = text.firstIndex(of: "#") {
+            // Boş "#" yok sayılır.
+            if text.index(after: hash) < text.endIndex { fragment = String(text[hash...]) }
+            text = text[..<hash]
+        }
         while text.hasSuffix("/") { text.removeLast() }
-        return text.lowercased()
+        guard let scheme = text.range(of: "://") else { return text + fragment }
+        let end = text[scheme.upperBound...].firstIndex { $0 == "/" || $0 == "?" } ?? text.endIndex
+        // Kullanıcı adı ve parola ("ad:parola@") olduğu gibi kalır.
+        let host = text[scheme.upperBound..<end].lastIndex(of: "@").map { text.index(after: $0) } ?? scheme.upperBound
+        return text[..<scheme.upperBound].lowercased() + text[scheme.upperBound..<host] + text[host..<end].lowercased()
+            + text[end...] + fragment
     }
 
     // MARK: - Değişiklikler
