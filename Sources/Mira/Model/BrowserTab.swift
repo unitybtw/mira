@@ -11,7 +11,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private(set) var webView: WKWebView
     weak var store: BrowserStore?
 
+    /// Sekmenin görünen adı: kullanıcının verdiği ad, yoksa sayfanın başlığı.
     @Published private(set) var title = "New Tab"
+    /// Sayfanın kendi başlığı.
+    @Published private(set) var pageTitle = "New Tab"
+    /// Kullanıcının sekmeye verdiği ad; sayfa değişse de kalır.
+    var customTitle: String? { didSet { showTitle() } }
     @Published private(set) var url: URL?
     @Published private(set) var isLoading = false
     /// Sayfa açılamadıysa nedeni; web görünümünün yerine hata ekranı gösterilir.
@@ -272,6 +277,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Kapatılmış sekmenin bilgileri; sayfa seçilince yüklenir.
     func adopt(_ closed: ClosedTab) {
         pinnedURL = closed.pinnedURL
+        customTitle = closed.customTitle
         pendingState = closed.state
         if favicon == nil { favicon = closed.favicon }
     }
@@ -308,7 +314,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     func unload(resetToPinnedURL: Bool = true) {
         let target = resetToPinnedURL ? (pinnedURL ?? displayURL) : (displayURL ?? pinnedURL)
         guard let target, isLoaded else { return }
-        placeholderTitle = title
+        placeholderTitle = pageTitle
         let state = resetToPinnedURL ? nil : restorableState
         replaceWebView()
         pendingURL = target
@@ -885,6 +891,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         } else {
             next = pendingURL?.host() ?? "New Tab"
         }
+        if next != self.pageTitle { self.pageTitle = next }
+        showTitle()
+    }
+
+    private func showTitle() {
+        let next = customTitle ?? pageTitle
         if next != title { title = next }
     }
 
@@ -1431,7 +1443,7 @@ extension BrowserTab: WKWebExtensionTab {
     }
 
     func webView(for context: WKWebExtensionContext) -> WKWebView? { webView }
-    func title(for context: WKWebExtensionContext) -> String? { title }
+    func title(for context: WKWebExtensionContext) -> String? { pageTitle }
     func isPinned(for context: WKWebExtensionContext) -> Bool { isPinned || isFavorite }
     func url(for context: WKWebExtensionContext) -> URL? { displayURL }
     func isLoadingComplete(for context: WKWebExtensionContext) -> Bool { !isLoading }
@@ -1485,13 +1497,13 @@ extension BrowserTab {
     /// Sitenin başlığa yazdığı okunmamış sayısı: "(3) WhatsApp", "[12] Discord", "Gelen Kutusu (5) - Gmail".
     /// Arc'taki gibi kenar çubuğunda rozet olarak gösterilir.
     var notificationBadge: String? {
-        let range = NSRange(title.startIndex..., in: title)
+        let range = NSRange(pageTitle.startIndex..., in: pageTitle)
         // Başlığın ortasındaki sayı yalnızca e-posta sayfalarında okunur ("Film (2024) - IMDb" rozet olmasın).
-        let lower = title.lowercased()
+        let lower = pageTitle.lowercased()
         let isMail = lower.contains("mail") || lower.contains("inbox") || lower.contains("gelen kutusu") || lower.contains("outlook")
         for regex in isMail ? [Self.leadingCount, Self.inlineCount] : [Self.leadingCount] {
-            if let match = regex.firstMatch(in: title, range: range), let r = Range(match.range(at: 1), in: title) {
-                let value = String(title[r])
+            if let match = regex.firstMatch(in: pageTitle, range: range), let r = Range(match.range(at: 1), in: pageTitle) {
+                let value = String(pageTitle[r])
                 guard value != "0" else { return nil }
                 return (Int(value.filter(\.isNumber)) ?? 0) > 99 ? "99+" : value
             }
@@ -1499,8 +1511,9 @@ extension BrowserTab {
         return nil
     }
 
-    /// Başlıktaki "(3) " öneki olmadan: sayı zaten rozette görünür.
+    /// Başlıktaki "(3) " öneki olmadan: sayı zaten rozette görünür. Kullanıcının verdiği ad olduğu gibi kalır.
     var cleanTitle: String {
+        if let customTitle { return customTitle }
         let range = NSRange(title.startIndex..., in: title)
         return Self.leadingCount.stringByReplacingMatches(in: title, range: range, withTemplate: "")
     }

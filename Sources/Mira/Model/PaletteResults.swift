@@ -380,6 +380,11 @@ struct PaletteResults {
                      title: "Add to Reading List", subtitle: "Read later", icon: "eyeglasses", hint: "⌥⌘L"),
             ]
         }
+        // Favorilerin adı kenar çubuğunda görünmez.
+        if let tab = store.selectedTab, !tab.isFavorite {
+            items.append(PaletteItem(id: "rename-tab", kind: .action { store.renameTab(tab) },
+                              title: "Rename Tab", subtitle: "Keeps your name even when the page changes", icon: "pencil"))
+        }
         items.append(PaletteItem(id: "side-panel", kind: .action { WebPanels.shared.toggle() },
                           title: "Notes and Web Panels", subtitle: "Notes, WhatsApp, Spotify… on the right edge",
                           icon: "sidebar.right", hint: "⌥⌘P"))

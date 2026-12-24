@@ -61,6 +61,7 @@
 - **Back/Forward History** — Hold or right-click the arrows to jump to any earlier page.
 - **Find in Page (`⌘F`)** — Shows how many matches there are and which one you're on, in private and small windows too.
 - **Page Menu** — Right-click a link to open it in a new tab, beside the page, in a preview or in a private window; save images, search for or explain selected text, and inspect elements.
+- **Rename Tabs** — Give a tab your own name; it stays when the page changes and after you reopen Mira.
 - **Search Shortcuts** — Type a keyword and your search to go straight to a site's results; add your own in Settings.
 - **Tab Switcher (`⌃Tab`)**, **Tab Hover Previews**, **Tab Sleeping** (memory saver), **Duplicate Tab Cleanup**, and **Unread Notification Badges**.
 

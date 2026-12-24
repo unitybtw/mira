@@ -6,6 +6,7 @@ struct ClosedTab {
     let id: UUID
     let url: URL
     let title: String
+    let customTitle: String?
     let favicon: NSImage?
     let spaceID: UUID
     let index: Int

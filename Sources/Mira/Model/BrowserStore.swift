@@ -506,7 +506,7 @@ final class BrowserStore: ObservableObject {
     /// ⇧⌘T'nin geri getireceği sekmenin başlığı; birden çoksa sayısı.
     var reopenSubtitle: String? {
         guard let batch = closedBatches.last else { return archive.first?.title }
-        return batch.tabs.count > 1 ? "\(batch.tabs.count) tabs" : batch.tabs.first?.title
+        return batch.tabs.count > 1 ? "\(batch.tabs.count) tabs" : batch.tabs.first.map { $0.customTitle ?? $0.title }
     }
 
     /// Bildirimdeki "Undo".
@@ -523,7 +523,7 @@ final class BrowserStore: ObservableObject {
         let closed: [ClosedTab] = tabs.enumerated().compactMap { index, tab in
             guard ids.contains(tab.id), !tab.isPrivate, let url = tab.displayURL, url.scheme != "about" else { return nil }
             return ClosedTab(
-                id: tab.id, url: url, title: tab.title, favicon: tab.favicon, spaceID: tab.spaceID, index: index,
+                id: tab.id, url: url, title: tab.pageTitle, customTitle: tab.customTitle, favicon: tab.favicon, spaceID: tab.spaceID, index: index,
                 isPinned: tab.isPinned, isFavorite: tab.isFavorite, pinnedURL: tab.pinnedURL,
                 folderID: tab.folderID, groupID: tab.groupID, state: tab.restorableState
             )
@@ -1034,6 +1034,11 @@ final class BrowserStore: ObservableObject {
         guard renamingID == id else { return }
         renamingID = nil
         let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let tab = tabs.first(where: { $0.id == id }) {
+            // Boş ad ya da sayfanın kendi başlığı: sekme yeniden sayfanın başlığını izler.
+            setName(name.isEmpty || name == tab.pageTitle ? nil : name, of: tab)
+            return
+        }
         guard !name.isEmpty else { return }
         if let index = folders.firstIndex(where: { $0.id == id }) {
             folders[index].name = name
@@ -1048,6 +1053,21 @@ final class BrowserStore: ObservableObject {
 
     func cancelRename() {
         renamingID = nil
+    }
+
+    /// Sekmenin adı satırında yazılır; kapalı klasör ya da grubun içindeyse önce orası açılır. Favorilerin adı görünmez.
+    func renameTab(_ tab: BrowserTab) {
+        guard !tab.isFavorite, tabs.contains(where: { $0 === tab }) else { return }
+        if let folder = folders.first(where: { $0.id == tab.folderID }), !folder.isExpanded { toggleFolder(folder.id) }
+        if let group = groups.first(where: { $0.id == tab.groupID }), !group.isExpanded { toggleGroup(group.id) }
+        if tab.spaceID != currentSpaceID { switchToSpace(tab.spaceID) }
+        beginRenaming(tab.id)
+    }
+
+    func setName(_ name: String?, of tab: BrowserTab) {
+        guard tab.customTitle != name else { return }
+        tab.customTitle = name
+        scheduleSave()
     }
 
     func moveTab(_ tab: BrowserTab, toFolder id: UUID) {
@@ -2421,6 +2441,7 @@ final class BrowserStore: ObservableObject {
         var lastActive: Date?
         var folderID: UUID?
         var groupID: UUID?
+        var customTitle: String?
     }
 
     private struct SavedSession: Codable {
@@ -2466,9 +2487,9 @@ final class BrowserStore: ObservableObject {
             if tab.id == selectedID { selectedIndex = saved.count }
             savedIndex[tab.id] = saved.count
             saved.append(SavedTab(
-                url: url, title: tab.title, pinned: tab.isPinned, favorite: tab.isFavorite,
+                url: url, title: tab.pageTitle, pinned: tab.isPinned, favorite: tab.isFavorite,
                 spaceID: tab.spaceID, pinnedURL: tab.pinnedURL, lastActive: tab.lastActive,
-                folderID: tab.folderID, groupID: tab.groupID
+                folderID: tab.folderID, groupID: tab.groupID, customTitle: tab.customTitle
             ))
         }
         let session = SavedSession(
@@ -2511,6 +2532,7 @@ final class BrowserStore: ObservableObject {
             )
             if let pinnedURL = saved.pinnedURL { tab.pinnedURL = pinnedURL }
             tab.lastActive = saved.lastActive ?? Date()
+            tab.customTitle = saved.customTitle
             tab.folderID = saved.folderID
             if !saved.pinned, !saved.favorite, let groupID = saved.groupID, validGroups.contains(groupID) {
                 tab.groupID = groupID

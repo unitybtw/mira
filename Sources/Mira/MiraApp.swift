@@ -345,6 +345,10 @@ struct BrowserCommands: Commands {
             }
             .keyboardShortcut("d", modifiers: [.command, .shift])
             .disabled(store.selectedTab == nil)
+            Button("Rename…") {
+                if let mainTab { store.renameTab(mainTab) }
+            }
+            .disabled(store.selectedTab?.isFavorite != false)
             Button("Mute / Unmute") {
                 if let tab = activeTab { tab.setMuted(!tab.isMuted) }
             }

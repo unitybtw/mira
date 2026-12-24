@@ -800,14 +800,18 @@ private struct SplitTabRow: View {
         let isFocused = store.selectedID == tab.id
         return HStack(spacing: 8) {
             FaviconView(tab: tab)
-            FadingText(text: tab.title)
+            if store.renamingID == tab.id {
+                InlineNameField(id: tab.id, initial: tab.title)
+            } else {
+                FadingText(text: tab.title)
+            }
         }
         .padding(.horizontal, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .opacity(!isSelected || isFocused ? 1 : 0.55)
         .background(MarkedFill(tab: tab, cornerRadius: Theme.rowRadius))
         .contentShape(Rectangle())
-        .onTapGesture { store.click(tab) }
+        .onTapGesture { if store.renamingID != tab.id { store.click(tab) } }
         .contextMenu { TabContextMenu(tab: tab) }
         .tooltip(tab.title)
     }
@@ -1048,9 +1052,13 @@ private struct TabRow: View {
                 .opacity(tab.isSleeping && !isSelected ? 0.5 : 1)
                 .saturation(tab.isSleeping && !isSelected ? 0 : 1)
                 .animation(.easeOut(duration: 0.3), value: tab.isSleeping)
-            FadingText(text: tab.cleanTitle)
-                .opacity(tab.isSleeping && !isSelected ? 0.6 : 1)
-                .tooltip(tab.isSleeping ? "Sleeping: memory freed, reloads when clicked" : "")
+            if store.renamingID == tab.id {
+                InlineNameField(id: tab.id, initial: tab.cleanTitle)
+            } else {
+                FadingText(text: tab.cleanTitle)
+                    .opacity(tab.isSleeping && !isSelected ? 0.6 : 1)
+                    .tooltip(tab.isSleeping ? "Sleeping: memory freed, reloads when clicked" : "")
+            }
             if let badge = tab.notificationBadge, !isHovered {
                 NotificationBadge(text: badge)
                     .transition(.scale(scale: 0.5).combined(with: .opacity))
@@ -1120,6 +1128,7 @@ private struct TabRow: View {
         .contentShape(Rectangle())
         .onTapGesture {
             hoverTask?.cancel()
+            guard store.renamingID != tab.id else { return }
             store.click(tab)
         }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("mira.window")).midY } action: { rowMidY = $0 }
@@ -1239,6 +1248,12 @@ private struct TabContextMenu: View {
         Button(tab.isFavorite ? "Remove from Favorites" : "Add to Favorites") { store.toggleFavorite(tab) }
         if !tab.isFavorite {
             Button(tab.isPinned ? "Unpin" : "Pin") { store.togglePin(tab) }
+        }
+        if !tab.isFavorite {
+            Button("Rename…") { store.renameTab(tab) }
+            if tab.customTitle != nil {
+                Button("Use Page Title") { store.setName(nil, of: tab) }
+            }
         }
         Button("Duplicate") { store.duplicate(tab) }
         if tab.media != nil || tab.isMuted {
