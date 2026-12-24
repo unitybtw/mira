@@ -175,6 +175,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         if configuration.preferences.responds(to: NSSelectorFromString("_setAllowsPictureInPictureMediaPlayback:")) {
             configuration.preferences.setValue(true, forKey: "allowsPictureInPictureMediaPlayback")
         }
+        // Sağ tık menüsündeki "Inspect Element" için.
+        if configuration.preferences.responds(to: NSSelectorFromString("_setDeveloperExtrasEnabled:")) {
+            configuration.preferences.setValue(true, forKey: "developerExtrasEnabled")
+        }
         // Ekran paylaşımı (getDisplayMedia) da WebKit'te özel bir ayarla açılıyor.
         if configuration.preferences.responds(to: NSSelectorFromString("_setScreenCaptureEnabled:")) {
             configuration.preferences.setValue(true, forKey: "screenCaptureEnabled")

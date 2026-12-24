@@ -2025,6 +2025,12 @@ final class BrowserStore: ObservableObject {
         scheduleSave()
     }
 
+    /// Sayfadaki bir bağlantıyı o sayfanın yanında açar.
+    func openInSplit(_ url: URL, beside tab: BrowserTab) {
+        if selectedID != tab.id { select(tab) }
+        openSplit(with: openTab(url: url, after: tab, select: false))
+    }
+
     /// Sürüklenen sekme web alanının üstündeyken hangi yarıya düşeceği (önizleme için).
     @Published var splitDropSide: SplitSide?
     /// Kenar çubuğundan sürüklenen sekme. Sürükleme sürerken web alanına bırakma katmanı konur.
