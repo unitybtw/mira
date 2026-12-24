@@ -65,6 +65,8 @@ struct ShortcutsSheet: View {
             Shortcut(title: "Copy link", keys: "⇧⌘C"),
             Shortcut(title: "Copy Markdown link", keys: "⌥⇧⌘C"),
             Shortcut(title: "Share and QR code", keys: "⇧⌘U"),
+            Shortcut(title: "Save page", keys: "⌥⌘S"),
+            Shortcut(title: "Page source", keys: "⌥⌘U"),
         ]),
         Group(title: "Library and Spaces", icon: "books.vertical", items: [
             Shortcut(title: "Library", keys: "⇧⌘L"),

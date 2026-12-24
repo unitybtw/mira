@@ -92,6 +92,7 @@
 - **Extensions** — Search and add Firefox add-ons in Settings, or open an extension's page on the Chrome Web Store or addons.mozilla.org and choose **Add to Mira**. Downloads are checked against the store's SHA-256, permissions are shown before anything is added, and updates keep the extension's data. `.zip`, `.crx`, `.xpi` and unpacked folders work too. Extensions that need APIs WebKit doesn't have (such as blocking `webRequest`) are marked.
 - **Screenshot (`⇧⌘2`)** — The page freezes while you drag out an area, then copy it or save it to Downloads. **Full Page** captures everything from top to bottom, not just what's on screen.
 - **Open Files (`⌘O`)** — Web pages, PDFs, images and text files on your Mac, from the menu or by typing a path such as `~/Desktop/notes.pdf`.
+- **Save Page As (`⌥⌘S`)** — As a single-file web archive, a PDF or HTML. **View Page Source (`⌥⌘U`)** shows it with colors, line numbers and search.
 - **Share & QR Code (`⇧⌘U`)**, **Print / PDF (`⌘P`)**, **Copy as Markdown (`⌥⇧⌘C`)**, and **Web Inspector (`⌥⌘I`)**.
 
 ## Requirements
@@ -133,7 +134,7 @@ Press `⌘/` inside Mira to open the searchable shortcuts sheet.
 | Shortcut | Action |
 |---|---|
 | `⌘T` / `⌘L` | New tab / Command palette & address bar |
-| `⌘O` | Open a file |
+| `⌘O` / `⌥⌘S` | Open a file / Save page |
 | `⌘W` / `⇧⌘T` | Close tab / Reopen closed tab |
 | `⇧⌘N` | New private window |
 | `⌃⌘N` | New Space |

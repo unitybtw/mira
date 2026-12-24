@@ -844,6 +844,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         closeIfOnlyDownloading()
     }
 
+    /// Bildirimi sekmenin göründüğü pencerede gösterir.
+    func notify(_ message: String, icon: String, action: Toast.Action? = nil) {
+        if isMini {
+            DownloadManager.shared.notify(message, icon: icon, in: webView, isPrivate: true)
+        } else {
+            store?.showToast(message, icon: icon, action: action)
+        }
+    }
+
     /// Kamerayı geçici olarak kapatır/açar (site izni değişmez).
     func toggleCamera() {
         webView.setCameraCaptureState(cameraState == .active ? .muted : .active, completionHandler: nil)

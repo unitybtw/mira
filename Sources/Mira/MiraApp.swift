@@ -184,6 +184,9 @@ struct BrowserCommands: Commands {
             Button("Take Screenshot…") { store.captureScreenshot(of: activeTab) }
                 .keyboardShortcut("2", modifiers: [.command, .shift])
                 .disabled(!hasPage)
+            Button("Save Page As…") { activeTab?.savePage() }
+                .keyboardShortcut("s", modifiers: [.command, .option])
+                .disabled(!hasPage)
             Button("Print…") { activeTab?.printPage() }
                 .keyboardShortcut("p")
                 .disabled(activeTab == nil)
@@ -386,6 +389,9 @@ struct BrowserCommands: Commands {
             Button("Add This Page as Web Panel") { WebPanels.shared.addCurrentPage() }
                 .disabled(!hasMainPage)
             Divider()
+            Button("View Page Source") { activeTab?.showSource() }
+                .keyboardShortcut("u", modifiers: [.command, .option])
+                .disabled(!hasPage)
             Button("Web Inspector") { store.openWebInspector(for: activeTab) }
                 .keyboardShortcut("i", modifiers: [.command, .option])
                 .disabled(activeTab == nil)
